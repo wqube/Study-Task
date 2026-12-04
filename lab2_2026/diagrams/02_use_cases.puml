@@ -1,0 +1,44 @@
+@startuml
+!pragma layout smetana
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam BackgroundColor #FFFFFF
+skinparam ArrowColor #475569
+skinparam RoundCorner 8
+left to right direction
+actor "Студент" as student
+actor "Координатор" as coordinator
+actor "Преподаватель" as teacher
+actor "Администратор вуза" as admin
+coordinator --|> student
+rectangle StudyTask {
+ usecase "Войти в StudyTask" as login
+ usecase "Обновить исходное задание" as sync
+ usecase "Создать проект команды" as create
+ usecase "Пригласить участника" as invite
+ usecase "Присоединиться по приглашению" as join
+ usecase "Выделить требования" as req
+ usecase "Вести задачи и результаты" as tasks
+ usecase "Просмотреть готовность" as summary
+ usecase "Просмотреть команды курса" as overview
+ usecase "Настроить интеграцию" as setup
+}
+student -- login
+teacher -- login
+admin -- login
+student -- join
+student -- req
+student -- tasks
+student -- summary
+coordinator -- sync
+coordinator -- create
+coordinator -- invite
+teacher -- overview
+teacher -- summary
+teacher -- sync
+admin -- setup
+legend bottom
+Преподаватель читает проекты своих курсов.
+endlegend
+@enduml

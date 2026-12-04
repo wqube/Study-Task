@@ -1,0 +1,244 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>StudyTask · API</title><link rel="stylesheet" href="docs.css"></head><body><nav class="top"><a href="index.html">← Весь комплект</a><a href="prototype/index.html">Прототип</a><a href="wireframes/index.html">Wireframe</a></nav><h1>Контракты StudyTask (проект, не работающий API)</h1>
+<h2>Общие правила</h2>
+<p>Основание: FR-01–FR-19, NFR-01–NFR-03 и FR-V01–FR-V03. StudyTask использует HTTPS, префикс <code>/api/v1</code> и JSON UTF-8. Внутренние идентификаторы передаются строками UUID, идентификаторы Moodle — целыми числами. Даты передаются в ISO 8601 UTC или null. Для пагинируемых списков используются <code>items</code> и <code>next_cursor</code>. Лимит по умолчанию 50, максимум 100. Сессия хранится в HttpOnly Secure cookie с SameSite=Lax после завершения LTI. Для изменяющих запросов нужен CSRF-токен. LTI callback отдельно проверяется через одноразовые state и nonce. UI и API работают на одном origin. Роль определяется по установленной сессии и членству.</p>
+<p>Для каждого обращения сервер выводит вуз из проверенной сессии, а не из доверенного поля тела запроса, затем проверяет курс и команду. На чужой объект возвращает 404, не раскрывая существование. 401 — сессии нет, 403 — действие недоступно роли над видимым объектом. Секреты и id_token не попадают в журналы.</p>
+<h2>Основные endpoint-ы</h2>
+<p>Запрос <code>POST /tasks/{id}/result-links</code> прикрепляет ссылку на результат задачи. <code>TaskResultLinkDto</code> содержит адрес ссылки и идентификатор задачи <code>taskId</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Метод и путь</th>
+<th>Вход</th>
+<th>Успех</th>
+<th>Кто</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET /me</td>
+<td>—</td>
+<td>200: user, courseRoles, adminConnectionIds</td>
+<td>Любая подтверждённая сессия</td>
+</tr>
+<tr>
+<td>GET /courses</td>
+<td>cursor?, limit?</td>
+<td>200: items CourseDto</td>
+<td>Курсы пользователя; admin не получает их автоматически</td>
+</tr>
+<tr>
+<td>GET /courses/{id}/projects</td>
+<td>cursor?, limit?</td>
+<td>200: items ProjectSummaryDto</td>
+<td>Преподаватель курса; студент получает только свои команды</td>
+</tr>
+<tr>
+<td>GET /courses/{id}/assignments</td>
+<td>cursor?, limit?</td>
+<td>200: items AssignmentChoiceDto; отказ Moodle 503</td>
+<td>Пользователь курса</td>
+</tr>
+<tr>
+<td>GET /courses/{id}/teams</td>
+<td>cursor?, limit?</td>
+<td>200: items TeamDto</td>
+<td>Преподаватель — все; студент — свои</td>
+</tr>
+<tr>
+<td>POST /projects</td>
+<td>moodleAssignmentId: integer, teamId: UUID</td>
+<td>201 ProjectDto, существующий 200, отказ при первом импорте 503</td>
+<td>Координатор этой команды</td>
+</tr>
+<tr>
+<td>POST /teams/{id}/invitations</td>
+<td>expiresAt</td>
+<td>201: id, token (однократно), expiresAt</td>
+<td>Координатор</td>
+</tr>
+<tr>
+<td>POST /invitations/accept</td>
+<td>token</td>
+<td>200 TeamMemberDto</td>
+<td>Студент соответствующего курса</td>
+</tr>
+<tr>
+<td>POST /assignments/{id}/sync</td>
+<td>—</td>
+<td>200: assignment (AssignmentDto), changed (boolean); отказ 503</td>
+<td>Преподаватель курса или координатор команды с проектом по этому заданию</td>
+</tr>
+<tr>
+<td>POST /projects/{id}/review</td>
+<td>revision: integer</td>
+<td>200 ProjectDto; устаревшая revision → 409</td>
+<td>Координатор проекта</td>
+</tr>
+<tr>
+<td>GET /projects/{id}</td>
+<td>—</td>
+<td>200 ProjectDto</td>
+<td>Команда или преподаватель курса</td>
+</tr>
+<tr>
+<td>GET /projects/{id}/requirements</td>
+<td>cursor?, limit?</td>
+<td>200: items RequirementDto</td>
+<td>Чтение проекта</td>
+</tr>
+<tr>
+<td>POST /projects/{id}/requirements</td>
+<td>text: string (1..4000), code: string (1..20)</td>
+<td>201 RequirementDto</td>
+<td>Команда</td>
+</tr>
+<tr>
+<td>PATCH /requirements/{id}</td>
+<td>text: string (1..4000)</td>
+<td>200 RequirementDto</td>
+<td>Команда</td>
+</tr>
+<tr>
+<td>GET /projects/{id}/tasks</td>
+<td>assignee=me?, cursor?, limit?</td>
+<td>200: items TaskDto</td>
+<td>Чтение проекта</td>
+</tr>
+<tr>
+<td>POST /projects/{id}/tasks</td>
+<td>title, description?, assigneeId?, dueAt?, parentId?</td>
+<td>201 TaskDto (todo)</td>
+<td>Команда</td>
+</tr>
+<tr>
+<td>PATCH /tasks/{id}</td>
+<td>version, title?, description?, status?, assigneeId?, dueAt?</td>
+<td>200 TaskDto; конфликт 409</td>
+<td>Команда</td>
+</tr>
+<tr>
+<td>PUT /requirements/{rid}/tasks/{tid}</td>
+<td>—</td>
+<td>204, повтор также 204</td>
+<td>Команда общего проекта</td>
+</tr>
+<tr>
+<td>DELETE /requirements/{rid}/tasks/{tid}</td>
+<td>—</td>
+<td>204</td>
+<td>Команда общего проекта</td>
+</tr>
+<tr>
+<td>POST /tasks/{id}/result-links</td>
+<td>url: HTTP(S) до 2000 символов</td>
+<td>201 TaskResultLinkDto</td>
+<td>Команда</td>
+</tr>
+<tr>
+<td>DELETE /result-links/{id}</td>
+<td>—</td>
+<td>204</td>
+<td>Команда</td>
+</tr>
+<tr>
+<td>POST /tasks/{id}/comments</td>
+<td>body: string (1..4000)</td>
+<td>201 CommentDto</td>
+<td>Команда; Could</td>
+</tr>
+<tr>
+<td>GET /projects/{id}/readiness</td>
+<td>—</td>
+<td>200: counts, items, needsReview</td>
+<td>Команда или преподаватель</td>
+</tr>
+<tr>
+<td>GET /projects/{id}/export.csv</td>
+<td>—</td>
+<td>200 text/csv UTF-8</td>
+<td>Чтение проекта; Could</td>
+</tr>
+<tr>
+<td>GET /connections/{id}</td>
+<td>—</td>
+<td>200 ConnectionPublicDto</td>
+<td>AdminGrant своей установки</td>
+</tr>
+<tr>
+<td>PUT /connections/{id}</td>
+<td>baseUrl, issuer, clientId, deploymentId, jwksUrl, authUrl, serviceSecret?</td>
+<td>200 ConnectionPublicDto (без секрета)</td>
+<td>AdminGrant своей установки</td>
+</tr>
+<tr>
+<td>POST /connections/{id}/check</td>
+<td>—</td>
+<td>200: available, checkedAt; отказ 503</td>
+<td>AdminGrant своей установки</td>
+</tr>
+</tbody>
+</table>
+<p>Регистрация первого подключения и AdminGrant — операция администратора развёртывания вне пользовательского API MVP. Методы управления составом курса и командами берут данные из заранее проверенного контекста/настроек; массовое управление вузами не входит в прототип.</p>
+<h3>Первичное получение задания</h3>
+<p><code>GET /courses/{id}/assignments</code> получает разрешённые задания проверенного курса для выбора в форме. При <code>POST /projects</code> сервер проверяет роль координатора и определяет курс по <code>teamId</code>. Он связывает <code>moodleAssignmentId</code> с этим курсом и использует существующую копию либо запрашивает задание через адаптер. При первом импорте копия Assignment и проект фиксируются в одной транзакции. Повторное создание возвращает существующий ProjectDto. После создания проекта <code>POST /assignments/{id}/sync</code> обновляет копию по её внутреннему UUID.</p>
+<h2>DTO и примеры</h2>
+<p>CourseDto: <code>{id, title}</code>. TeamDto: <code>{id, courseId, name}</code>. TeamMemberDto: <code>{teamId, userId, role}</code>. ProjectDto: <code>{id, assignmentId, teamId, reviewedRevision, version}</code>. RequirementDto: <code>{id, projectId, code, text, taskIds}</code>. TaskDto: <code>{id, projectId, title, description, assigneeId, dueAt, parentId, status, version, requirementIds, resultLinks}</code>. TaskResultLinkDto: <code>{id, taskId, authorId, url, createdAt}</code>. CommentDto: <code>{id, taskId, authorId, body, createdAt}</code>.</p>
+<p>AssignmentChoiceDto: <code>{moodleAssignmentId, title, dueAt}</code>. AssignmentDto: <code>{id, courseId, title, description, dueAt, sourceUrl, revision, lastSyncedAt}</code>. ProjectSummaryDto: <code>{project, teamName, assignmentTitle, counts, needsReview}</code>. ConnectionPublicDto: <code>{id, baseUrl, issuer, clientId, deploymentId, jwksUrl, authUrl, status}</code>. Внутренние связи работают по UUID. Код «T-17» используется как подпись в интерфейсе. Коды <code>todo</code>, <code>doing</code> и <code>done</code> ссылаются на справочник TaskStatus.</p>
+<p>PATCH <code>/api/v1/tasks/70000000-0000-4000-8000-000000000017</code>:</p>
+<pre><code class="language-json">{&quot;version&quot;: 3, &quot;status&quot;: &quot;done&quot;}
+</code></pre>
+<p>Ответ 200:</p>
+<pre><code class="language-json">{&quot;id&quot;:&quot;70000000-0000-4000-8000-000000000017&quot;,&quot;projectId&quot;:&quot;60000000-0000-4000-8000-000000000001&quot;,&quot;title&quot;:&quot;Описать API&quot;,&quot;description&quot;:&quot;Основные методы&quot;,&quot;assigneeId&quot;:null,&quot;dueAt&quot;:null,&quot;parentId&quot;:null,&quot;status&quot;:&quot;done&quot;,&quot;version&quot;:4,&quot;requirementIds&quot;:[],&quot;resultLinks&quot;:[]}
+</code></pre>
+<p>Завершение задачи без ссылки разрешено; сводка отдельно покажет отсутствие подтверждения. Некорректный статус, пустое название и ссылка с javascript: возвращают 422. Сервер только хранит ссылку и не загружает её содержимое. HTML из Moodle очищается разрешённым sanitization-слоем либо выводится как текст; пользовательский текст экранируется.</p>
+<p>GET readiness возвращает:</p>
+<pre><code class="language-json">{&quot;counts&quot;:{&quot;noTasks&quot;:1,&quot;inProgress&quot;:1,&quot;missingResultLinks&quot;:1,&quot;ready&quot;:1},&quot;needsReview&quot;:false,&quot;items&quot;:[{&quot;requirementId&quot;:&quot;80000000-0000-4000-8000-000000000001&quot;,&quot;state&quot;:&quot;noTasks&quot;,&quot;taskIds&quot;:[]},{&quot;requirementId&quot;:&quot;80000000-0000-4000-8000-000000000002&quot;,&quot;state&quot;:&quot;inProgress&quot;,&quot;taskIds&quot;:[&quot;70000000-0000-4000-8000-000000000017&quot;]},{&quot;requirementId&quot;:&quot;80000000-0000-4000-8000-000000000003&quot;,&quot;state&quot;:&quot;missingResultLinks&quot;,&quot;taskIds&quot;:[&quot;70000000-0000-4000-8000-000000000018&quot;]},{&quot;requirementId&quot;:&quot;80000000-0000-4000-8000-000000000004&quot;,&quot;state&quot;:&quot;ready&quot;,&quot;taskIds&quot;:[&quot;70000000-0000-4000-8000-000000000019&quot;]}]}
+</code></pre>
+<p>Это отдельный демонстрационный ответ, не продолжение предыдущего PATCH. Сводка возвращается по всему проекту, без пагинации счётчиков; items при больших данных следует вынести в отдельный пагинируемый endpoint до production.</p>
+<p>Ошибка 503:</p>
+<pre><code class="language-json">{&quot;error&quot;:{&quot;code&quot;:&quot;MOODLE_UNAVAILABLE&quot;,&quot;message&quot;:&quot;Не удалось обновить задание&quot;,&quot;details&quot;:{&quot;lastSyncedAt&quot;:&quot;2026-10-23T05:30:00Z&quot;},&quot;requestId&quot;:&quot;demo-request-01&quot;}}
+</code></pre>
+<p>Прочие коды: VALIDATION_ERROR (422), VERSION_CONFLICT (409), REVISION_CHANGED (409), FORBIDDEN (403), NOT_FOUND (404). Транзакции создания проекта и принятия приглашения защищаются UNIQUE и блокировкой; повтор создания проекта возвращает существующий.</p>
+<h2>LTI и адаптер Moodle</h2>
+<p><code>GET|POST /lti/login</code>: получает iss, login_hint, target_link_uri, lti_message_hint?; выбирает зарегистрированную конфигурацию, создаёт одноразовые state/nonce и перенаправляет в разрешённый authorization endpoint. <code>POST /lti/launch</code>: form-urlencoded <code>{id_token,state}</code>; проверяет state, подпись JWT по доверенному JWKS, iss, aud/azp, exp/iat, nonce, message_type, version, deployment_id, target_link_uri. Неподтверждённые issuer и URL отклоняются. Начало login не является выдачей доступа. Для межсайтового POST одноразовое состояние хранится сервером с безопасным механизмом корреляции; обычную SameSite=Lax cookie нельзя считать гарантированно переданной в callback.</p>
+<p>После проверки LTI subject связывается с User, context — с Course, роль — с CourseMember. Роль преподавателя действует в рамках этого курса. StudyTask использует сопоставленный Moodle Course ID для получения списка заданий. Конкретное задание выбирается из списка и проверяется в этом же курсе. Успех запуска ведёт к созданию сессии и 303 в интерфейс, отказ — к 401/403.</p>
+<h3>Методы внешнего API Moodle</h3>
+<table>
+<thead>
+<tr>
+<th>Метод</th>
+<th>Назначение</th>
+<th>Вход</th>
+<th>Что используется из ответа</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mod_assign_get_assignments</code></td>
+<td>Список заданий курса, первичный импорт и обновление выбранного Assignment</td>
+<td><code>courseids</code> с одним ID курса Moodle</td>
+<td><code>courses[].assignments[]</code>: <code>id</code>, <code>name</code>, <code>intro</code>, <code>duedate</code>, <code>cmid</code>. Для импорта или обновления выбирается запись по <code>id</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Метод указан как кандидат по <a href="https://github.com/moodle/moodle/blob/MOODLE_500_STABLE/mod/assign/externallib.php">контракту Moodle 5.0</a>. Администратор вуза подтверждает его наличие, доступ к нужному курсу и разрешённый набор полей на конкретной установке. Если Moodle вернул отказ или отсутствуют обязательные поля, операция сообщает об ошибке. Для URL задания адаптер использует адрес установки Moodle и идентификатор модуля курса <code>cmid</code>.</p>
+<h3>Сигнатуры внутренних интерфейсов</h3>
+<pre><code class="language-python">class MoodleGateway:
+    async def list_assignments(self, connection_id: UUID,
+                               course_id: int) -&gt; list[AssignmentChoiceDto]: ...
+
+    async def fetch_assignment(self, connection_id: UUID,
+                               course_id: int, assignment_id: int) -&gt; AssignmentSnapshot: ...
+
+class AccessService:
+    async def require_project(self, user_id: UUID, project_id: UUID,
+                              action: Literal['read', 'write', 'coordinate']) -&gt; ProjectScope: ...
+
+class AssignmentService:
+    async def sync(self, scope: AssignmentScope) -&gt; SyncResult: ...
+
+class ReadinessService:
+    async def get(self, scope: ProjectScope) -&gt; ReadinessDto: ...
+</code></pre>
+<p>AssignmentSnapshot содержит externalCourseId, externalAssignmentId, title, description, dueAt и sourceUrl. Перед внешним вызовом сервер проверяет права пользователя на курс. Срок 0 или отсутствие срока Moodle преобразуется в null, даты нормализуются в UTC. Успешное обновление меняет время синхронизации. Номер редакции повышается при изменении описания или срока. При отказе последняя успешная копия и её время сохраняются.</p>
+<p>Конфигурация разрешает только заранее проверенные HTTPS-хосты; нельзя передавать произвольный URL в fetch_assignment. Общий бюджет внешнего запроса 8 секунд, автоматических повторов нет; ошибки сети и прав переводятся в контролируемый ответ без частичной перезаписи. Внутренние задачи продолжают работать с PostgreSQL.</p></body></html>

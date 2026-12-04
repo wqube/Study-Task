@@ -1,0 +1,33 @@
+@startuml
+!pragma layout smetana
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam BackgroundColor #FFFFFF
+skinparam ArrowColor #475569
+skinparam RoundCorner 8
+title Основной сценарий: от задания до обзора готовности
+|Координатор|
+start
+:Открыть StudyTask из Moodle;
+|StudyTask|
+:Проверить запуск, курс и роль;
+|Координатор|
+:Выбрать Assignment и команду;
+|StudyTask|
+:Получить копию задания через адаптер;
+:Создать проект с уникальной парой
+задание + команда;
+|Команда|
+:Выделить требования вручную;
+:Создать задачи и связи;
+:Назначить ответственных;
+:Выполнить задачи и добавить ссылки;
+|StudyTask|
+:Сформировать сводку по требованиям;
+|Преподаватель|
+:Открыть обзор команд своего курса;
+:Просмотреть требования и результаты;
+:Перейти в Moodle для проверки и оценки;
+stop
+@enduml

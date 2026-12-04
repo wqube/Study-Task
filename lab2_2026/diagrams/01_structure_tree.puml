@@ -1,0 +1,37 @@
+@startuml
+!pragma layout smetana
+top to bottom direction
+skinparam defaultFontName Arial Narrow
+skinparam defaultFontSize 16
+skinparam shadowing false
+skinparam BackgroundColor #FFFFFF
+skinparam ArrowColor #475569
+skinparam nodesep 7
+skinparam ranksep 19
+skinparam RoundCorner 6
+skinparam rectangle {
+  BackgroundColor #F3F4F6
+  BorderColor #475569
+  FontColor #111827
+}
+rectangle "**Система StudyTask**" as system #E2E8F0
+rectangle "**Веб-интерфейс**" as web #E8EDF2
+rectangle "**Прикладной сервер**" as server #E8EDF2
+rectangle "Курсы и обзор\nпреподавателя" as courses
+rectangle "Требования,\nдоска и\nрезультаты" as requirements
+rectangle "Настройки\nадминистратора" as settings
+rectangle "Доступ\nи роли" as access
+rectangle "Проекты\nи задачи" as projects
+rectangle "Сводка\nготовности" as readiness
+rectangle "Адаптер\nMoodle" as adapter
+
+system -down- web
+system -down- server
+web -down- courses
+web -down- requirements
+web -down- settings
+server -down- access
+server -down- projects
+server -down- readiness
+server -down- adapter
+@enduml

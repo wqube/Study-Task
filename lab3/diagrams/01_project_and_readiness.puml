@@ -1,0 +1,59 @@
+@startuml
+title Создание проекта группы и достижение готовности
+skinparam shadowing false
+skinparam defaultFontName Arial
+autonumber
+actor "Координатор" as Student
+actor "Преподаватель" as Teacher
+participant "Moodle" as Moodle
+boundary "Веб-интерфейс" as UI
+control "LTI 1.3 и сессия" as LTI
+control "REST и AccessService" as API
+control "AssignmentService" as Project
+participant "MoodleGateway" as Gateway
+control "Требования и задачи" as Work
+control "ReadinessService" as Readiness
+database "PostgreSQL" as DB
+
+Student -> Moodle: Запускает StudyTask из курса
+Moodle -> LTI: GET /lti/login
+LTI -> DB: Сохраняет state, nonce и привязку к браузеру
+LTI --> Moodle: 303 с параметрами OpenID Connect
+Moodle -> LTI: POST /lti/launch (подписанный id_token, state)
+LTI -> Moodle: GET JWKS
+Moodle --> LTI: Ключи платформы
+LTI -> DB: Одноразовый state, пользователь, курс и сессия
+LTI --> UI: 303 /#/courses
+
+Student -> UI: Выбирает групповое задание
+UI -> API: GET /courses/{id}/assignments
+API -> Gateway: list_assignments(courseId)
+Gateway -> Moodle: mod_assign_get_assignments
+Moodle --> Gateway: Задания и настройки групповой сдачи
+API --> UI: 200 · Список заданий
+UI -> API: POST /projects
+API -> Gateway: fetch_assignment и eligible_memberships
+Gateway -> Moodle: Задание, группы и участники
+Moodle --> Gateway: Исходные данные Moodle
+API -> Project: create_project(задание, составы групп)
+Project -> DB: Снимок, команда и уникальный проект в транзакции
+API --> UI: 201 · Проект или 200 · Существующий
+
+Student -> UI: Выделяет требование, заводит задачу и прикладывает результат
+UI -> API: Создание требования и задачи, привязка
+API -> Work: Проверяет проект и изменяет рабочие данные
+Work -> DB: Требование, задача и связь
+UI -> API: PATCH /tasks/{id} (version, status = done)
+API -> Work: Проверяет версию и переход
+Work -> DB: Статус и новая версия
+UI -> API: POST /tasks/{id}/result-links
+API -> Work: Проверяет HTTP(S) URL
+Work -> DB: Ссылка на результат
+
+Teacher -> UI: Открывает сводку проекта после своего LTI-входа
+UI -> API: GET /projects/{id}/readiness
+API -> Readiness: get(проект, право чтения)
+Readiness -> DB: Получает признаки готовности по связанным записям
+DB --> Readiness: Требования, статусы задач и наличие результата
+Readiness --> UI: 200 · «Готово к проверке» и счётчики
+@enduml

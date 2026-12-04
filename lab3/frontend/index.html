@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudyTask — проекты вуза</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <a class="brand" href="#/courses"><span class="mark">S</span>StudyTask</a>
+    <div class="org">УЧЕБНЫЕ ПРОЕКТЫ<br><strong>Рабочее пространство</strong></div>
+    <nav aria-label="Основная навигация">
+      <a href="#/courses">Курсы</a>
+      <a id="teams-nav" href="#/courses" hidden>Команды курса</a>
+      <a id="project-nav" href="#/courses" hidden>Проект команды</a>
+      <a href="#/settings" id="settings-nav" hidden>Настройки Moodle</a>
+    </nav>
+    <div class="aside-bottom"><a href="/demo/moodle" data-demo hidden>Учебный Moodle ↗</a></div>
+  </aside>
+  <main>
+    <header><div><span class="eyebrow">STUDYTASK / ВУЗ</span><div id="breadcrumb">Курсы</div></div>
+      <span id="profile" class="profile" hidden></span></header>
+    <div id="content"></div>
+  </main>
+</div>
+<dialog id="dialog">
+  <div class="dialog-head"><span class="eyebrow">ПРОЕКТ КОМАНДЫ</span><button type="button" class="quiet" id="close-dialog" aria-label="Закрыть диалог">✕</button></div>
+  <div id="dialog-content"></div>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

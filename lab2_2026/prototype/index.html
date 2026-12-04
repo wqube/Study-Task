@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>StudyTask — проекты вуза</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<div class="demo">Учебный UI-прототип · учебные данные · изменения в открытой вкладке · имитация Moodle</div>
+<div class="shell">
+<aside><a class="brand" href="#courses"><span class="mark">S</span>StudyTask</a><div class="org">УЧЕБНЫЙ ВУЗ<br><strong>Проектная деятельность</strong></div><nav aria-label="Основная навигация"><a href="#courses">Курсы</a><a href="#teams">Команды курса</a><a href="#project">Проект команды</a><a href="#settings" id="settings-link" hidden>Настройки Moodle</a></nav><div class="aside-bottom"><label for="role">Демо-роль</label><select id="role"><option>Преподаватель</option><option>Координатор</option><option>Студент</option><option>Администратор</option></select><p>Переключение для демонстрации экранов.</p><a href="../index.html">Материалы ЛР 2 ↗</a></div></aside>
+<main><header><div><span class="eyebrow">STUDYTASK / ВУЗ</span><div id="breadcrumb">Курсы</div></div><span id="profile" class="profile">Преподаватель · Анна Смирнова</span></header><div id="content"></div></main>
+</div>
+<dialog id="dialog"><form id="demo-form"><div class="dialog-head"><span class="eyebrow">ПРОЕКТ КОМАНДЫ АЛЬФА</span><button type="button" class="quiet" id="close-dialog" aria-label="Закрыть диалог">✕</button></div><div id="dialog-content"></div></form></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body></html>

@@ -1,0 +1,151 @@
+@startuml
+!pragma layout smetana
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam BackgroundColor #FFFFFF
+skinparam ArrowColor #475569
+skinparam RoundCorner 8
+title StudyTask: логическая ER-модель
+hide circle
+skinparam linetype ortho
+entity University {
+ {field} id : uuid PK
+ {field} name : varchar(200)
+}
+entity MoodleConnection {
+ {field} id : uuid PK
+ {field} university_id : uuid FK UNIQUE
+ {field} base_url : text UNIQUE
+ {field} issuer : text
+ {field} client_id : varchar(255)
+ {field} deployment_id : varchar(255)
+ {field} jwks_url : text
+ {field} auth_url : text
+ {field} secret_ref : varchar(200)
+ {field} status : varchar(16)
+}
+entity User {
+ {field} id : uuid PK
+ {field} connection_id : uuid FK
+ {field} subject : varchar(255)
+ {field} display_name : varchar(200)
+}
+entity AdminGrant {
+ {field} connection_id : uuid PK FK
+ {field} user_id : uuid PK FK
+}
+entity Course {
+ {field} id : uuid PK
+ {field} connection_id : uuid FK
+ {field} moodle_course_id : bigint
+ {field} lti_context_id : varchar(255)
+ {field} title : varchar(200)
+}
+entity CourseMember {
+ {field} course_id : uuid PK FK
+ {field} user_id : uuid PK FK
+ {field} role : varchar(16)
+}
+entity Assignment {
+ {field} id : uuid PK
+ {field} course_id : uuid FK
+ {field} moodle_assignment_id : bigint
+ {field} title : varchar(200)
+ {field} description : text
+ {field} due_at : timestamptz NULL
+ {field} source_url : text
+ {field} revision : integer
+ {field} last_synced_at : timestamptz
+}
+entity Team {
+ {field} id : uuid PK
+ {field} course_id : uuid FK
+ {field} name : varchar(100)
+}
+entity TeamMember {
+ {field} team_id : uuid PK FK
+ {field} user_id : uuid PK FK
+ {field} role : varchar(16)
+}
+entity Project {
+ {field} id : uuid PK
+ {field} assignment_id : uuid FK
+ {field} team_id : uuid FK
+ {field} reviewed_revision : integer
+ {field} version : integer
+}
+entity Requirement {
+ {field} id : uuid PK
+ {field} project_id : uuid FK
+ {field} code : varchar(20)
+ {field} text : text
+}
+entity TaskStatus {
+ {field} code : varchar(16) PK
+ {field} label : varchar(50)
+ {field} sort_order : smallint UNIQUE
+}
+entity Task {
+ {field} id : uuid PK
+ {field} project_id : uuid FK
+ {field} parent_id : uuid FK NULL
+ {field} assignee_id : uuid FK NULL
+ {field} title : varchar(200)
+ {field} description : text
+ {field} status : varchar(16) FK
+ {field} due_at : timestamptz NULL
+ {field} version : integer
+}
+entity RequirementTask {
+ {field} requirement_id : uuid PK FK
+ {field} task_id : uuid PK FK
+}
+entity TaskResultLink {
+ {field} id : uuid PK
+ {field} task_id : uuid FK
+ {field} author_id : uuid FK
+ {field} url : text
+ {field} created_at : timestamptz
+}
+entity Comment {
+ {field} id : uuid PK
+ {field} task_id : uuid FK
+ {field} author_id : uuid FK
+ {field} body : text
+ {field} created_at : timestamptz
+}
+entity Invitation {
+ {field} id : uuid PK
+ {field} team_id : uuid FK
+ {field} token_hash : char(64) UNIQUE
+ {field} expires_at : timestamptz
+ {field} used_by : uuid FK NULL
+}
+University ||--|| MoodleConnection
+MoodleConnection ||--o{ User
+MoodleConnection ||--o{ AdminGrant
+User ||--o{ AdminGrant
+MoodleConnection ||--o{ Course
+Course ||--o{ CourseMember
+User ||--o{ CourseMember
+Course ||--o{ Assignment
+Course ||--o{ Team
+Team ||--o{ TeamMember
+User ||--o{ TeamMember
+Assignment ||--o{ Project
+Team ||--o{ Project
+Project ||--o{ Requirement
+Project ||--o{ Task
+TaskStatus ||--o{ Task
+Task |o--o{ Task : parent
+User |o--o{ Task : assignee
+Requirement ||--o{ RequirementTask
+Task ||--o{ RequirementTask
+Task ||--o{ TaskResultLink
+User ||--o{ TaskResultLink
+Task ||--o{ Comment
+User ||--o{ Comment
+Team ||--o{ Invitation
+User |o--o{ Invitation : used_by
+@enduml

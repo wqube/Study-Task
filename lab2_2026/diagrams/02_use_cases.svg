@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1112" height="671" viewBox="0 100 1112 671" role="img" aria-labelledby="title">
+  <title id="title">Диаграмма вариантов использования StudyTask</title>
+  <rect y="100" width="1112" height="671" fill="#fff" />
+  <defs>
+    <marker id="generalization" markerUnits="userSpaceOnUse" markerWidth="17" markerHeight="15" refX="15" refY="7.5" orient="auto">
+      <path d="M1 1 L15 7.5 L1 14 Z" fill="#fff" stroke="#475569" stroke-width="1.55" stroke-linejoin="round" />
+    </marker>
+  </defs>
+  <rect x="175" y="120" width="717" height="610" rx="7" fill="#fff" stroke="#253041" stroke-width="1.7" />
+  <text x="188" y="142" font-family="Arial, sans-serif" fill="#151b26" text-anchor="start" font-size="21" font-weight="700">StudyTask</text>
+  <polyline points="76,218 11,218 11,575 76,575" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="coordinator" data-to="student" marker-end="url(#generalization)" />
+  <polyline points="110,575 585.83,436.72" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="student" data-to="login" />
+  <polyline points="110,399 553.49,411.01" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="teacher" data-to="login" />
+  <polyline points="985,451 767.07,425.88" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="admin" data-to="login" />
+  <polyline points="110,575 214.08,569.14" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="student" data-to="join" />
+  <polyline points="110,575 249.84,606.48" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="student" data-to="req" />
+  <polyline points="110,575 177,679 213.19,681.43" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="student" data-to="tasks" />
+  <polyline points="110,575 290.93,476.31" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="student" data-to="summary" />
+  <polyline points="110,218 270.88,279.98" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="coordinator" data-to="sync" />
+  <polyline points="110,218 235.25,194.68" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="coordinator" data-to="create" />
+  <polyline points="110,218 218.35,228.32" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="coordinator" data-to="invite" />
+  <polyline points="110,399 219.53,385.72" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="teacher" data-to="overview" />
+  <polyline points="110,399 241.37,427.44" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="teacher" data-to="summary" />
+  <polyline points="110,399 178,330 221.15,323.91" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="teacher" data-to="sync" />
+  <polyline points="985,451 813.81,499.53" fill="none" stroke="#475569" stroke-width="1.6" stroke-linejoin="round" data-from="admin" data-to="setup" />
+  <g id="create">
+    <ellipse cx="341" cy="175" rx="144" ry="29" fill="#f4f5f7" stroke="#475569" stroke-width="1.25" />
+    <text x="341" y="182" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">Создать проект команды</text>
+  </g>
+  <g id="invite">
+    <ellipse cx="341" cy="240" rx="134" ry="29" fill="#f4f5f7" stroke="#475569" stroke-width="1.25" />
+    <text x="341" y="247" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">Пригласить участника</text>
+  </g>
+  <g id="sync">
+    <ellipse cx="341" cy="307" rx="143" ry="31" fill="#f4f5f7" stroke="#475569" stroke-width="1.25" />
+    <text x="341" y="303" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">Обновить исходное</text>
+    <text x="341" y="325" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">задание</text>
+  </g>
+  <g id="overview">
+    <ellipse cx="341" cy="371" rx="141" ry="29" fill="#f4f5f7" stroke="#475569" stroke-width="1.25" />
+    <text x="341" y="367" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">Просмотреть</text>
+    <text x="341" y="389" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">команды курса</text>
+  </g>
+  <g id="summary">
+    <ellipse cx="341" cy="449" rx="149" ry="29" fill="#f4f5f7" stroke="#475569" stroke-width="1.25" />
+    <text x="341" y="456" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">Просмотреть готовность</text>
+  </g>
+  <g id="join">
+    <ellipse cx="341" cy="562" rx="130" ry="33" fill="#f4f5f7" stroke="#475569" stroke-width="1.25" />
+    <text x="341" y="558" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">Присоединиться</text>
+    <text x="341" y="580" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">по приглашению</text>
+  </g>
+  <g id="req">
+    <ellipse cx="341" cy="627" rx="129" ry="29" fill="#f4f5f7" stroke="#475569" stroke-width="1.25" />
+    <text x="341" y="634" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">Выделить требования</text>
+  </g>
+  <g id="tasks">
+    <ellipse cx="341" cy="690" rx="133" ry="31" fill="#f4f5f7" stroke="#475569" stroke-width="1.25" />
+    <text x="341" y="686" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">Вести задачи</text>
+    <text x="341" y="708" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">и результаты</text>
+  </g>
+  <g id="login">
+    <ellipse cx="664" cy="414" rx="111" ry="32" fill="#f4f5f7" stroke="#475569" stroke-width="1.25" />
+    <text x="664" y="421" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">Войти в StudyTask</text>
+  </g>
+  <g id="setup">
+    <ellipse cx="731" cy="523" rx="133" ry="30" fill="#f4f5f7" stroke="#475569" stroke-width="1.25" />
+    <text x="731" y="530" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="21">Настроить интеграцию</text>
+  </g>
+  <g id="coordinator" transform="translate(93 218)">
+    <circle cx="0" cy="-25" r="10" fill="#fff" stroke="#253041" />
+    <path d="M0 -15 V24 M-17 0 H17 M0 24 L-13 42 M0 24 L13 42" fill="none" stroke="#253041" stroke-width="1.6" stroke-linecap="round" />
+    <text x="0" y="65" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="20">Координатор</text>
+  </g>
+  <g id="teacher" transform="translate(93 399)">
+    <circle cx="0" cy="-25" r="10" fill="#fff" stroke="#253041" />
+    <path d="M0 -15 V24 M-17 0 H17 M0 24 L-13 42 M0 24 L13 42" fill="none" stroke="#253041" stroke-width="1.6" stroke-linecap="round" />
+    <text x="0" y="65" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="20">Преподаватель</text>
+  </g>
+  <g id="student" transform="translate(93 575)">
+    <circle cx="0" cy="-25" r="10" fill="#fff" stroke="#253041" />
+    <path d="M0 -15 V24 M-17 0 H17 M0 24 L-13 42 M0 24 L13 42" fill="none" stroke="#253041" stroke-width="1.6" stroke-linecap="round" />
+    <text x="0" y="65" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="20">Студент</text>
+  </g>
+  <g id="admin" transform="translate(1002 451)">
+    <circle cx="0" cy="-25" r="10" fill="#fff" stroke="#253041" />
+    <path d="M0 -15 V24 M-17 0 H17 M0 24 L-13 42 M0 24 L13 42" fill="none" stroke="#253041" stroke-width="1.6" stroke-linecap="round" />
+    <text x="0" y="65" font-family="Arial, sans-serif" fill="#151b26" text-anchor="middle" font-size="20">Администратор вуза</text>
+  </g>
+  <text x="168" y="750" font-family="Arial, sans-serif" fill="#151b26" text-anchor="start" font-size="15">Преподаватель читает проекты своих курсов.</text>
+</svg>
