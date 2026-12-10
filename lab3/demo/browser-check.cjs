@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { join } = require('node:path');
+const { installDemoCursor, setDemoCaption } = require('./demo-overlays.cjs');
 const { chromium, firefox } = require(process.env.STUDYTASK_PLAYWRIGHT || 'playwright');
 
 const origin = process.env.STUDYTASK_TEST_ORIGIN || 'http://127.0.0.1:8000';
@@ -22,26 +23,19 @@ async function visible(locator) {
   await locator.waitFor({ state: 'visible', timeout: 12000 });
 }
 
+async function demoClick(locator) {
+  if (record) {
+    await locator.hover();
+    await locator.page().waitForTimeout(160);
+  }
+  await locator.click({ delay: record ? 170 : 0 });
+}
+
 async function caption(page, text, delay = 3600) {
   if (!record) return;
-  await page.evaluate(value => {
-    let banner = document.querySelector('#demo-caption');
-    if (!banner) {
-      banner = document.createElement('div');
-      banner.id = 'demo-caption';
-      banner.setAttribute('popover', 'manual');
-      Object.assign(banner.style, {
-        position: 'fixed', inset: 'auto 24px 12px', margin: '0 auto',
-        color: '#fff', background: '#222', border: '1px solid #fff', padding: '7px 12px',
-        maxWidth: '90vw', pointerEvents: 'none', font: '16px system-ui, sans-serif',
-      });
-      document.body.append(banner);
-    }
-    banner.textContent = value;
-    if (!banner.matches(':popover-open')) banner.showPopover();
-  }, text);
+  await setDemoCaption(page, text);
   await page.waitForTimeout(delay);
-  await page.evaluate(() => document.querySelector('#demo-caption')?.hidePopover());
+  await setDemoCaption(page, '');
 }
 
 async function capture(page, name) {
@@ -53,9 +47,9 @@ async function switchRole(page, role) {
   await page.getByLabel('Демо-роль').selectOption(role);
 }
 
-function openCourseCard(page, name) {
+function openCourseCard(page, name, action = 'Открыть курс →') {
   return page.locator('.course-card').filter({ has: page.getByRole('heading', { name, exact: true }) })
-    .getByRole('link', { name: 'Открыть курс →' });
+    .getByRole('link', { name: action, exact: true });
 }
 
 async function openAssignment(page, assignmentId = 1011) {
@@ -64,11 +58,11 @@ async function openAssignment(page, assignmentId = 1011) {
 }
 
 async function createTeam(page, name) {
-  await page.getByRole('button', { name: 'Создать команду' }).click();
+  await demoClick(page.getByRole('button', { name: 'Создать команду' }));
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Название команды').fill(name);
   if (name === 'Альфа') await caption(page, 'Координатор вводит название команды в StudyTask и создаёт проект по выбранному заданию.');
-  await dialog.getByRole('button', { name: 'Создать команду' }).click();
+  await demoClick(dialog.getByRole('button', { name: 'Создать команду' }));
   await visible(page.getByRole('tab', { name: 'Требования' }));
 }
 
@@ -101,33 +95,39 @@ async function main() {
     ? await firefox.launch()
     : await chromium.launch({ executablePath: process.env.STUDYTASK_CHROME || undefined });
   console.log('Browser version:', browser.version());
-  const context = await browser.newContext({
-    viewport, locale: 'ru-RU', timezoneId: 'Europe/Samara',
-    ...(record ? { recordVideo: { dir: process.env.STUDYTASK_VIDEO_DIR || '/tmp/studytask-videos', size: viewport } } : {}),
-  });
-  const page = await context.newPage();
-  await page.addInitScript(() => { delete Map.groupBy; });
-  const video = page.video();
-  const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  page.setDefaultTimeout(12000);
-  const projectNav = page.getByRole('navigation', { name: 'Основная навигация' });
-  const coursesLink = projectNav.getByRole('link', { name: 'Курсы', exact: true });
-  const teamsLink = projectNav.getByRole('link', { name: 'Команды курса', exact: true });
-  const projectLink = projectNav.getByRole('link', { name: 'Проект команды', exact: true });
-  const save = dialog => dialog.getByRole('button', { name: 'Показать результат сохранения' }).click();
+  let context;
+  let video;
   try {
+    context = await browser.newContext({
+      viewport, locale: 'ru-RU', timezoneId: 'Europe/Samara',
+      ...(record ? { recordVideo: { dir: process.env.STUDYTASK_VIDEO_DIR || '/tmp/studytask-videos', size: viewport } } : {}),
+    });
+    if (record) await context.addInitScript(installDemoCursor);
+    const page = await context.newPage();
+    await page.addInitScript(() => { delete Map.groupBy; });
+    video = page.video();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.setDefaultTimeout(12000);
+    const projectNav = page.getByRole('navigation', { name: 'Основная навигация' });
+    const coursesLink = projectNav.getByRole('link', { name: 'Курсы', exact: true });
+    const teamsLink = projectNav.getByRole('link', { name: 'Команды курса', exact: true });
+    const projectLink = projectNav.getByRole('link', { name: 'Проект команды', exact: true });
+    const save = dialog => demoClick(dialog.getByRole('button', { name: 'Сохранить задачу' }));
+
     await page.goto(origin + '/demo/moodle');
     await visible(page.getByRole('heading', { name: assignmentOne }));
+    const launch = page.getByRole('link', { name: 'Открыть в StudyTask' });
+    if (record) await launch.hover();
     await caption(page, 'Открываем конкретное задание в учебном Moodle. Это источник курса, условия и срока.');
-    await page.getByRole('link', { name: 'Открыть в StudyTask' }).click();
+    await demoClick(launch);
     await visible(page.getByRole('button', { name: 'Создать команду' }));
-    assert.equal(await page.locator('#project-nav a').getAttribute('aria-disabled'), 'true');
+    assert.equal(await projectLink.getAttribute('href'), '#/projects');
     await visible(page.getByText('Спроектировать систему', { exact: false }).first());
     await caption(page, 'StudyTask проверил подписанный вход и открыл то же задание. Студент создаёт команду.');
     await createTeam(page, 'Альфа');
     const firstProject = page.url().split('#/project/')[1].split('/')[0];
-    await page.getByRole('button', { name: 'Пригласить участника' }).click();
+    await demoClick(page.getByRole('button', { name: 'Пригласить участника' }));
     const inviteField = page.getByLabel('Ссылка для приглашения');
     const invitation = await inviteField.inputValue();
     if (record) await inviteField.evaluate(field => { field.style.webkitTextSecurity = 'disc'; field.blur(); });
@@ -140,7 +140,7 @@ async function main() {
     await switchRole(page, 'student');
     await visible(page.getByRole('dialog').getByRole('button', { name: 'Принять приглашение' }));
     await caption(page, 'Никита входит через Moodle и подтверждает вступление.');
-    await page.getByRole('dialog').getByRole('button', { name: 'Принять приглашение' }).click();
+    await demoClick(page.getByRole('dialog').getByRole('button', { name: 'Принять приглашение' }));
     await visible(page.getByRole('tab', { name: 'Требования' }));
     assert.ok(page.url().includes(firstProject));
     assert.equal(await page.getByRole('button', { name: 'Пригласить участника' }).count(), 0);
@@ -161,6 +161,8 @@ async function main() {
     await page.reload();
     await visible(openCourseCard(page, courseOne));
     await teamsLink.click();
+    await visible(page.getByRole('heading', { name: 'Команды курса', exact: true }));
+    await openCourseCard(page, courseOne, 'Показать команды').click();
     await visible(page.getByRole('cell', { name: 'Альфа', exact: true }));
     await projectLink.click();
     await visible(page.getByRole('tab', { name: 'Требования' }));
@@ -184,6 +186,8 @@ async function main() {
     await coursesLink.click();
     await visible(openCourseCard(page, courseOne));
     await projectLink.click();
+    await visible(page.getByRole('heading', { name: 'Проекты команд', exact: true }));
+    await openCourseCard(page, courseOne, 'Выбрать проект').click();
     await visible(page.getByRole('tab', { name: 'Требования' }));
     assert.ok(page.url().includes(firstProject));
 
@@ -211,6 +215,23 @@ async function main() {
     await page.getByRole('tab', { name: 'Требования' }).click();
     await visible(page.getByRole('heading', { name: requirements[0] }));
     await capture(page, 'wf-03');
+    const requirementCard = page.locator('.requirement').filter({
+      has: page.getByRole('heading', { name: requirements[0], exact: true }),
+    });
+    await demoClick(requirementCard.getByRole('button', { name: 'Подробнее →' }));
+    const requirement = page.getByRole('dialog', { name: 'Требование R-01' });
+    await visible(requirement.getByText(requirements[0], { exact: true }));
+    await visible(requirement.getByRole('list').getByRole('button', { name: 'ER-диаграмма' }));
+    const edit = requirement.getByRole('button', { name: 'Изменить требование' });
+    await visible(edit);
+    if (record) await edit.hover();
+    await capture(page, 'requirement-details');
+    await caption(page, 'В окне требования показаны его текст и связанные задачи.', 2100);
+    await demoClick(edit);
+    const requirementEditor = page.getByRole('dialog', { name: 'Изменить требование' });
+    await visible(requirementEditor.getByLabel('Текст требования'));
+    assert.equal(await requirementEditor.getByLabel('Текст требования').inputValue(), requirements[0]);
+    await requirementEditor.getByRole('button', { name: 'Закрыть' }).click();
     await page.getByRole('tab', { name: 'Готовность' }).click();
     await visible(page.getByRole('heading', { name: 'Покрытие требований' }));
     assert.deepEqual((await page.locator('.stats strong').allTextContents()).map(Number), [1, 1, 1, 1]);
@@ -219,16 +240,19 @@ async function main() {
     assert.deepEqual((await page.locator('.stats strong').allTextContents()).map(Number), [1, 1, 1, 1]);
     await caption(page, 'Сводка показывает все четыре состояния. Результат и связи сохраняются после перезагрузки.');
 
-    await page.getByRole('button', { name: 'Показать отказ Moodle' }).click();
+    await demoClick(page.getByRole('button', { name: 'Показать отказ Moodle' }));
     await visible(page.getByRole('heading', { name: 'Moodle недоступен' }));
     await visible(page.getByText(/Последняя успешная синхронизация:/));
+    const keepWorking = page.getByRole('link', { name: 'Продолжить работу' });
+    if (record) await keepWorking.hover();
     await capture(page, 'wf-05-failure');
     await caption(page, 'Отдельный экран отказа показывает время последней успешной синхронизации.');
-    await page.getByRole('link', { name: 'Продолжить работу' }).click();
+    await demoClick(keepWorking);
     await visible(page.getByRole('button', { name: /Описать API/ }));
+    await caption(page, 'Сохранённая доска открывается даже при отказе Moodle.', 1900);
     await page.getByRole('button', { name: 'Показать отказ Moodle' }).click();
     await visible(page.getByRole('heading', { name: 'Moodle недоступен' }));
-    await page.getByRole('button', { name: 'Повторить' }).click();
+    await demoClick(page.getByRole('button', { name: 'Повторить' }));
     await visible(page.getByRole('button', { name: /Описать API/ }));
 
     const source = await context.newPage();
@@ -244,14 +268,30 @@ async function main() {
     await caption(page, 'Повтор восстанавливает связь с учебным Moodle. Новую редакцию можно сверить, а задачи остаются в StudyTask.');
 
     const second = await browser.newPage({ viewport, locale: 'ru-RU' });
-    await second.goto(origin + '/demo/moodle/start/other-team?assignmentId=1011');
+    await second.goto(origin + '/demo/moodle/start/other-team');
+    const otherNav = second.getByRole('navigation', { name: 'Основная навигация' });
+    for (const [label, title] of [['Команды курса', 'Команды курса'], ['Проект команды', 'Проекты команд']]) {
+      await otherNav.getByRole('link', { name: label, exact: true }).click();
+      await visible(second.getByRole('heading', { name: title, exact: true }));
+      await visible(second.getByRole('link', { name: 'Открыть учебный Moodle', exact: true }));
+    }
+    await openAssignment(second);
     await visible(second.getByRole('button', { name: 'Создать команду' }));
     await createTeam(second, 'Бета');
+    const secondProject = second.url().split('#/project/')[1].split('/')[0];
     await second.close();
 
     await switchRole(page, 'teacher');
     await visible(openCourseCard(page, courseOne));
     await capture(page, 'wf-01');
+    await projectLink.click();
+    await openCourseCard(page, courseOne, 'Выбрать проект').click();
+    await visible(page.getByRole('heading', { name: 'Проекты курса', exact: true }));
+    assert.equal(await page.getByRole('link', { name: 'Открыть проект', exact: true }).count(), 2);
+    await page.getByRole('row').filter({ hasText: 'Бета' }).getByRole('link', { name: 'Открыть проект' }).click();
+    await visible(page.getByRole('tab', { name: 'Требования' }));
+    assert.ok(page.url().includes(secondProject));
+    await coursesLink.click();
     await openCourseCard(page, courseOne).click();
     await visible(page.getByRole('cell', { name: 'Бета' }));
     assert.deepEqual(await page.locator('thead th').allTextContents(), ['Команда', 'Участников', 'Готово к проверке', 'Без задач', '']);
@@ -271,15 +311,18 @@ async function main() {
     await capture(page, 'wf-06');
     await page.getByRole('button', { name: 'Проверить подключение' }).click();
     await visible(page.getByText('Подключение доступно.'));
-    await page.getByRole('button', { name: 'Показать результат сохранения' }).click();
+    await page.getByRole('button', { name: 'Сохранить настройки' }).click();
     await visible(page.getByText('Настройки сохранены.'));
     await caption(page, 'На шестом экране администратор может сохранить параметры и проверить подключение.');
     assert.deepEqual(errors, []);
     console.log('StudyTask defense checks passed');
   } finally {
-    await context.close();
-    if (video) console.log('Recording:', await video.path());
-    await browser.close();
+    try {
+      await context?.close();
+      if (video) console.log('Recording:', await video.path());
+    } finally {
+      await browser.close();
+    }
   }
 }
 
