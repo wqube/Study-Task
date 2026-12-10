@@ -1,10 +1,10 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import select, update
 
 from b3_moodle.client import MoodleAccessError, MoodleUnavailableError
 from studytask.errors import DomainError, forbidden, not_found
-from studytask.models import Assignment, AssignmentTeam, Course, Project, Team, TeamMember, User
+from studytask.models import Assignment, Course, CourseMember, Project, ProjectMember, Team
 
 
 def utc(value):
@@ -28,127 +28,81 @@ class AccessService:
         self.db = db
         self.principal = principal
 
-    def course(self, course_id):
-        if self.principal.course.id != course_id:
-            raise not_found()
-        if self.principal.role not in {"student", "teacher"}:
-            raise forbidden()
-        return self.principal.course
-
-    def team(self, team_id):
-        team = self.db.get(Team, team_id)
-        if team is None or team.course_id != self.principal.course.id:
-            raise not_found()
-        return team
-
-    def group_ids(self, assignment_id, moodle_user_id):
-        return self.db.scalars(
-            select(AssignmentTeam.team_id).join(TeamMember, TeamMember.team_id == AssignmentTeam.team_id)
-            .where(AssignmentTeam.assignment_id == assignment_id, TeamMember.moodle_user_id == moodle_user_id)
+    def courses(self):
+        return self.db.execute(
+            select(Course, CourseMember.role).join(CourseMember, CourseMember.course_id == Course.id)
+            .where(Course.connection_id == self.principal.user.connection_id,
+                   CourseMember.user_id == self.principal.user.id)
+            .order_by(Course.title, Course.id)
         ).all()
+
+    def course(self, course_id):
+        entry = self.db.execute(
+            select(Course, CourseMember.role).join(CourseMember, CourseMember.course_id == Course.id)
+            .where(Course.id == course_id, Course.connection_id == self.principal.user.connection_id,
+                   CourseMember.user_id == self.principal.user.id)
+        ).one_or_none()
+        if entry is None:
+            raise not_found()
+        return entry
+
+    def projects(self, course_id, role):
+        query = select(Project).join(Assignment).where(Assignment.course_id == course_id)
+        if role == "student":
+            query = query.join(ProjectMember, ProjectMember.project_id == Project.id).where(
+                ProjectMember.user_id == self.principal.user.id
+            )
+        return query
 
     def require_project(self, project_id, action="read"):
         project = self.db.get(Project, project_id)
-        if project is None or project.assignment.course_id != self.principal.course.id:
+        if project is None:
             raise not_found()
-        if self.principal.role == "teacher":
+        _, role = self.course(project.assignment.course_id)
+        if role == "teacher":
             if action != "read":
                 raise forbidden("Преподаватель может просматривать проект.")
             return project
         user = self.principal.user
-        if self.principal.role != "student" or self.group_ids(project.assignment_id, user.moodle_user_id) != [project.team_id]:
+        membership = self.db.get(ProjectMember, (project.assignment_id, user.id))
+        if membership is None or membership.project_id != project.id:
             raise not_found()
         if action == "coordinate" and project.team.coordinator_id != user.id:
             raise forbidden("Действие доступно координатору команды.")
         return project
 
-    def require_coordinator(self, team):
-        user = self.principal.user
-        if self.principal.role != "student" or not self.db.get(TeamMember, (team.id, user.moodle_user_id)):
-            raise not_found()
-        if team.coordinator_id != user.id:
-            raise forbidden("Действие доступно координатору команды.")
+    def lock_for_write(self, project_id):
+        project = self.require_project(project_id, "write")
+        lock_course(self.db, project.assignment.course_id)
+        self.db.execute(update(Project).where(Project.id == project_id).values(id=Project.id))
+        return self.require_project(project_id, "write")
 
 
 def snapshot_fields(source):
     return dict(
-        title=source.name, description=source.description, due_at=utc(source.due_date),
+        title=source.name, description=source.description or "", due_at=utc(source.due_date),
         cutoff_at=utc(source.cutoff_date), source_url=source.url, team_submission=source.team_submission,
         grouping_id=source.grouping_id or None,
     )
 
 
-def replace_members(db, team, member_ids):
-    existing = set(db.scalars(select(TeamMember.moodle_user_id).where(TeamMember.team_id == team.id)))
-    removed = existing - member_ids
-    if removed:
-        db.execute(delete(TeamMember).where(
-            TeamMember.team_id == team.id, TeamMember.moodle_user_id.in_(removed),
-        ))
-    db.add_all(TeamMember(team_id=team.id, moodle_user_id=uid) for uid in member_ids - existing)
-    if team.coordinator_id:
-        coordinator = db.get(User, team.coordinator_id)
-        if coordinator.moodle_user_id not in member_ids:
-            team.coordinator_id = None
-
-
-def store_teams(db, course_id, memberships):
-    teams = {row.moodle_group_id: row for row in db.scalars(select(Team).where(Team.course_id == course_id))}
-    by_external = {}
-    for group, members in memberships:
-        team = teams.get(group.id)
-        if team is None:
-            team = Team(course_id=course_id, moodle_group_id=group.id, name=group.name)
-            db.add(team)
-            db.flush()
-        else:
-            team.name = group.name
-        replace_members(db, team, set(members))
-        by_external[group.id] = team
-    db.flush()
-    return by_external
-
-
-def refresh_assignment_teams(db, assignment, memberships):
-    teams = store_teams(db, assignment.course_id, memberships)
-    eligible = {team.id for team in teams.values()}
-    existing = set(db.scalars(
-        select(AssignmentTeam.team_id).where(AssignmentTeam.assignment_id == assignment.id),
-    ))
-    if existing - eligible:
-        db.execute(delete(AssignmentTeam).where(
-            AssignmentTeam.assignment_id == assignment.id,
-            AssignmentTeam.team_id.in_(existing - eligible),
-        ))
-    db.add_all(AssignmentTeam(assignment_id=assignment.id, team_id=tid) for tid in eligible - existing)
-    return teams
-
-
 def lock_course(db, course_id):
-    # Serialize changes to one course on PostgreSQL and SQLite, including concurrent first imports.
-    from sqlalchemy import update
+    # Serialize first imports, project creation, and invitation acceptance in this course.
     db.execute(update(Course).where(Course.id == course_id).values(id=Course.id))
-
-
-def lock_project(db, project_id):
-    from sqlalchemy import update
-    db.execute(update(Project).where(Project.id == project_id).values(id=Project.id))
 
 
 class AssignmentService:
     def __init__(self, db):
         self.db = db
 
-    def create_project(self, course, user, source, memberships, team_id=None):
-        groups = [group.id for group, members in memberships if user.moodle_user_id in members]
-        if len(groups) != 1:
-            code = "MULTIPLE_GROUPS" if groups else "NO_GROUP"
-            raise DomainError(403, code, "Для задания нужна одна группа Moodle. Обратитесь к преподавателю.")
-        db = self.db
-        lock_course(db, course.id)
-        assignment = db.scalar(select(Assignment).where(
-            Assignment.course_id == course.id, Assignment.moodle_assignment_id == source.id,
+    def find(self, course_id, moodle_assignment_id):
+        return self.db.scalar(select(Assignment).where(
+            Assignment.course_id == course_id, Assignment.moodle_assignment_id == moodle_assignment_id,
         ))
+
+    def create_project(self, course, user, source, team_name):
+        db = self.db
+        assignment = self.find(course.id, source.id)
         if assignment is None:
             assignment = Assignment(
                 course_id=course.id, moodle_assignment_id=source.id,
@@ -156,30 +110,22 @@ class AssignmentService:
             )
             db.add(assignment)
             db.flush()
-        teams = refresh_assignment_teams(db, assignment, memberships)
-        team = teams[groups[0]]
-        if team_id and team.id != team_id:
-            raise not_found()
-        existing = db.scalar(select(Project).where(
-            Project.assignment_id == assignment.id, Project.team_id == team.id,
-        ))
-        if existing:
-            db.commit()
-            return existing, False
-        if team.coordinator_id is None:
-            team.coordinator_id = user.id
-        if team.coordinator_id != user.id:
-            raise forbidden("Проект создаёт координатор команды.")
+        membership = db.get(ProjectMember, (assignment.id, user.id))
+        if membership is not None:
+            return db.get(Project, membership.project_id), False
+        team = Team(course_id=course.id, name=team_name, coordinator_id=user.id)
         project = Project(assignment=assignment, team=team, reviewed_revision=assignment.revision)
         db.add(project)
-        db.commit()
+        db.flush()
+        db.add(ProjectMember(assignment_id=assignment.id, project_id=project.id, user_id=user.id))
         return project, True
 
-    def sync(self, assignment, source, memberships):
+    def sync(self, assignment, source):
         db = self.db
-        lock_course(db, assignment.course_id)
         db.refresh(assignment)
         fields = snapshot_fields(source)
+        if source.description is None:
+            fields["description"] = assignment.description
         changed = (
             assignment.description != fields["description"]
             or utc(assignment.due_at) != fields["due_at"]
@@ -190,6 +136,5 @@ class AssignmentService:
         if changed:
             assignment.revision += 1
         assignment.last_synced_at = datetime.now(timezone.utc)
-        refresh_assignment_teams(db, assignment, memberships)
         db.commit()
         return assignment, changed

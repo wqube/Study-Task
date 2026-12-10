@@ -1,37 +1,57 @@
 const content = document.querySelector('#content');
 const modal = document.querySelector('#dialog');
 const dialogContent = document.querySelector('#dialog-content');
+const screen = document.querySelector('#screen');
+const syncScreen = document.querySelector('#sync-screen');
 const statusLabels = { todo: 'К работе', doing: 'В работе', done: 'Готово' };
 const readinessLabels = {
   noTasks: 'Без задач', inProgress: 'В работе',
   missingResultLinks: 'Нет подтверждений', ready: 'Готово к проверке',
 };
-const pillTone = { noTasks: 'orange', inProgress: 'blue', missingResultLinks: 'orange', ready: 'green' };
-const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+const tabs = { requirements: 'Требования', board: 'Доска', readiness: 'Готовность' };
+const formatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+const shortDate = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const plural = new Intl.PluralRules('ru');
+const amount = (count, forms) => count + ' ' + forms[plural.select(count)];
+const invitationPattern = /^[A-Za-z0-9_-]{20,200}$/;
 let me;
 let demo = false;
 let lastRoute = 0;
 let toastTimer;
 let selectedCourse;
+let selectedAssignment;
 let selectedProject;
-const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-})[char]);
-const date = value => value ? dateFormat.format(new Date(value)) : 'Не задан';
-const heading = (small, label, subtitle = '', extra = '') => `<div class="title-row">
-  <div><span class="eyebrow">${escape(small)}</span><h1>${escape(label)}</h1>${subtitle ? `<p class="muted">${escape(subtitle)}</p>` : ''}</div>${extra}</div>`;
-const empty = text => `<div class="card empty">${escape(text)}</div>`;
-const option = (value, text, selected = false) =>
-  `<option value="${escape(value)}" ${selected ? 'selected' : ''}>${escape(text)}</option>`;
-const projectPath = (id, tab = 'overview') => `#/project/${id}/${tab}`;
-const coursePath = id => `#/course/${id}`;
-const evidenceName = id => escape(me?.user.id === id ? me.user.fullName : 'Участник команды');
+let currentTab;
+let failure;
+let settingsConnection;
 
-async function api(path, method = 'GET', data) {
+const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+})[character]);
+const date = value => value ? formatter.format(new Date(value)) : 'Не задан';
+const day = value => value ? shortDate.format(new Date(value)) : 'Не задан';
+const option = (value, label, selected = false) =>
+  `<option value="${escape(value)}" ${selected ? 'selected' : ''}>${escape(label)}</option>`;
+const projectPath = (id, tab = 'requirements') => `#/project/${id}/${tab}`;
+const coursePath = id => `#/course/${id}`;
+const assignmentPath = (course, assignment) => `${coursePath(course)}/assignment/${assignment}`;
+const projectInCoursePath = (course, assignment) =>
+  `${coursePath(course)}/project${assignment ? `/${assignment}` : ''}`;
+const courseRole = id => me?.courseRoles.find(row => row.courseId === id);
+const navigationKey = key => `studytask-navigation:${me.user.id}:${key}`;
+const remembered = key => me ? sessionStorage.getItem(navigationKey(key)) : null;
+const heading = (label, subtitle = '') =>
+  `<div class="row"><div><h1>${escape(label)}</h1>${subtitle ? `<p class="sub">${escape(subtitle)}</p>` : ''}</div></div>`;
+const empty = text => `<p class="panel">${escape(text)}</p>`;
+const back = (path, label) => `<a class="back" href="${escape(path)}">← ${escape(label)}</a>`;
+const button = (label, action, { id = '', primary = false } = {}) =>
+  `<button type="button" class="button${primary ? ' primary' : ''}" data-action="${action}"${id ? ` data-id="${escape(id)}"` : ''}>${label}</button>`;
+
+async function request(path, method = 'GET', data) {
   const headers = {};
   if (data !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET') headers['X-CSRF-Token'] = me?.csrfToken ?? '';
-  const response = await fetch(`/api/v1${path}`, { method, headers, body: JSON.stringify(data) });
+  const response = await fetch(path, { method, headers, body: JSON.stringify(data) });
   if (response.status === 204) return null;
   const parsed = await response.json();
   if (!response.ok) {
@@ -43,12 +63,14 @@ async function api(path, method = 'GET', data) {
   return parsed;
 }
 
+const api = (path, method, data) => request('/api/v1' + path, method, data);
+
 async function list(path) {
   const items = [];
   let cursor;
   do {
-    const base = path.includes('?') ? '&' : '?';
-    const page = await api(cursor ? `${path}${base}cursor=${encodeURIComponent(cursor)}` : path);
+    const separator = path.includes('?') ? '&' : '?';
+    const page = await api(cursor ? `${path}${separator}cursor=${encodeURIComponent(cursor)}` : path);
     items.push(...page.items);
     cursor = page.next_cursor;
   } while (cursor);
@@ -63,116 +85,170 @@ function toast(text) {
   toastTimer = setTimeout(() => { element.style.display = 'none'; }, 3400);
 }
 
-function message(error) {
-  const last = error.details?.lastSyncedAt;
-  return `${error.message}${last ? ` Последняя успешная синхронизация: ${date(last)}.` : ''}`;
+function showError(error) {
+  const box = document.querySelector('#page-error');
+  box.hidden = false;
+  box.textContent = error.message;
 }
 
-function openDialog(title, inner, submit, label = 'Сохранить') {
-  dialogContent.innerHTML = `<h2>${escape(title)}</h2>${inner}`;
+function openDialog(title, body, submit, label = 'Сохранить', caption = '') {
+  dialogContent.innerHTML = `${caption ? `<p class="state-title">${escape(caption)}</p>` : ''}
+    <h2 id="dialog-title">${escape(title)}</h2>${body}`;
   const form = dialogContent.querySelector('form');
+  const footer = `<div class="actions">
+    ${form && submit ? `<button type="submit" class="button primary">${escape(label)}</button>` : ''}
+    <button type="button" class="button" data-close-dialog>Закрыть</button></div>`;
+  (form ?? dialogContent).insertAdjacentHTML('beforeend', footer);
+  dialogContent.querySelector('[data-close-dialog]').addEventListener('click', () => modal.close());
   if (form && submit) {
-    form.insertAdjacentHTML('beforeend', `<button type="submit" class="primary">${escape(label)}</button>
-      <p class="form-errors" role="alert"></p>`);
+    form.insertAdjacentHTML('beforeend', '<p class="form-errors" role="alert"></p>');
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      const button = form.querySelector('button[type=submit]');
-      button.disabled = true;
+      const control = form.querySelector('button[type=submit]');
+      control.disabled = true;
       try {
         await submit(Object.fromEntries(new FormData(form)));
-        modal.close();
+        if (form.isConnected) modal.close();
       } catch (error) {
-        form.querySelector('.form-errors').textContent = message(error);
+        form.querySelector('.form-errors').textContent = error.message;
       } finally {
-        button.disabled = false;
+        control.disabled = false;
       }
     });
   }
   if (!modal.open) modal.showModal();
 }
 
-const titleInput = title => `<div class="field"><label for="title">Название</label>
-  <input id="title" name="title" value="${escape(title)}" maxlength="200" required></div>`;
-const descriptionInput = (label, key, text = '', required = false) => `<div class="field">
-  <label for="${key}">${escape(label)}</label><textarea id="${key}" name="${key}" maxlength="4000"
-  ${required ? 'required' : ''}>${escape(text)}</textarea></div>`;
+const field = (label, name, value = '', attributes = '') =>
+  `<label class="field"><strong>${label}</strong>
+    <input class="field-box" name="${name}" value="${escape(value)}" ${attributes}></label>`;
+const area = (label, name, value = '', required = false) =>
+  `<label class="field"><strong>${label}</strong><textarea class="field-box" name="${name}" maxlength="4000" ${required ? 'required' : ''}>${escape(value)}</textarea></label>`;
+
+function projectTitle(project) {
+  const course = courseRole(project.assignment.courseId);
+  const count = project.members.length;
+  const teams = course?.role === 'teacher' ?
+    assignmentPath(project.assignment.courseId, project.assignment.moodleAssignmentId) : coursePath(project.assignment.courseId);
+  return `${back(teams, 'Команды курса')}
+    <div class="row"><div><h1>${escape(project.assignment.title)}</h1>
+    <p class="sub">${escape(course?.title)} · ${amount(count, { one: 'участник', few: 'участника', many: 'участников', other: 'участника' })}</p></div><span class="status">Проект активен</span></div>`;
+}
 
 async function courses() {
   const rows = await list('/courses');
-  const cards = rows.map(course => `<a class="card card-link" href="${coursePath(course.id)}">
-    <h2>${escape(course.title)}</h2><span class="muted">Открыть курс →</span></a>`).join('');
-  const settings = me.adminConnectionIds.length ? '<a class="button" href="#/settings">Открыть настройки Moodle</a>' : '';
-  return heading('Рабочее пространство', 'Курсы') + (cards ? `<div class="grid">${cards}</div>` : empty('В сессии нет доступных курсов.')) + settings;
+  const cards = rows.map(course => `<div class="panel course-card">
+    <div class="cover-slot">${escape(course.title.split(' ').at(-1))} / ${new Date().getFullYear() % 100}</div>
+    <h2>${escape(course.title)}</h2>
+    ${course.assignmentTitle ? `<p class="sub">${escape(course.assignmentTitle)}${course.studyYear ? ` · ${course.studyYear} курс` : ''}</p>` : ''}
+    <div class="row"><span>${amount(course.teamCount, { one: 'команда', few: 'команды', many: 'команд', other: 'команды' })}</span>
+    <a class="button primary" href="${coursePath(course.id)}">Открыть курс →</a></div>
+  </div>`).join('');
+  const body = heading('Курсы и проекты', 'Смотрите, как команды продвигаются от задания к результату.') +
+    (cards ? `<div class="courses">${cards}<div class="panel"><h2>Сначала требования</h2>
+      <p class="sub">Откройте команду, проверьте задачи и ссылки на результаты.</p></div></div>`
+      : empty('Здесь появятся курсы, в которых вы создали команду или приняли приглашение.')) +
+    (me.adminConnectionIds.length ? '<div><a class="button" href="#/settings">Открыть настройки Moodle</a></div>' : '');
+  return { body, courses: rows };
 }
 
-async function courseOverview(id) {
-  selectedCourse = id;
-  const rows = await list(`/courses/${id}/projects`);
-  const role = me.courseRoles.find(item => item.courseId === id)?.role;
-  const add = role === 'student' ? '<button data-action="choose" class="primary">Новый проект</button>' : '';
-  const course = (await list('/courses')).find(item => item.id === id);
-  const links = rows.map(row => `<tr><td><strong>${escape(row.teamName)}</strong>${escape(row.assignmentTitle)}</td>
-    <td>${row.counts.noTasks}</td><td>${row.counts.inProgress}</td><td>${row.counts.missingResultLinks}</td><td>${row.counts.ready}</td>
-    <td><a href="${projectPath(row.project.id)}">Открыть проект</a></td></tr>`).join('');
-  return heading('Курс Moodle', course?.title ?? 'Команды курса', '', add) +
-    (links ? `<div class="card table-card"><table><thead><tr><th>Команда и задание</th><th>Без задач</th>
-    <th>В работе</th><th>Нет подтверждений</th><th>Готово к проверке</th><th></th></tr></thead><tbody>${links}</tbody></table></div>`
-      : empty(role === 'teacher' ? 'В курсе пока нет проектов.' : 'У вашей группы пока нет проектов.'));
+function teamTable(rows) {
+  if (!rows.length) return empty('По этому заданию пока нет проектов.');
+  const body = rows.map((row, index) => {
+    const counts = row.counts;
+    const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
+    return `<tr><td>${escape(row.teamName)}</td><td>${row.memberCount}</td>
+      <td>${counts.ready} из ${total}</td><td>${counts.noTasks}</td>
+      <td><a class="button${index === 0 ? ' primary' : ''}" href="${projectPath(row.project.id, index === 0 ? 'requirements' : 'readiness')}">${index === 0 ? 'Открыть проект' : 'Посмотреть сводку'}</a></td></tr>`;
+  }).join('');
+  return `<div class="panel scroll"><table><thead><tr><th>Команда</th><th>Участников</th>
+    <th>Готово к проверке</th><th>Без задач</th><th aria-label="Действие"></th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
-async function chooseAssignment() {
-  const id = selectedCourse;
-  const [assignments, teams] = await Promise.all([list(`/courses/${id}/assignments`), list(`/courses/${id}/teams`)]);
-  const grouped = assignments.filter(row => row.teamSubmission);
-  const individual = assignments.filter(row => !row.teamSubmission);
-  const notices = individual.map(row => `<p class="hint">${escape(row.title)} — в Moodle отключена групповая сдача.</p>`).join('');
-  if (!grouped.length) {
-    openDialog('Новый проект', '<p>В курсе нет заданий с групповой сдачей.</p>' + notices);
-    return;
+async function openCourse(id, moodleAssignmentId, openTeamProject) {
+  const course = courseRole(id);
+  const byAssignment = moodleAssignmentId === undefined ? '' : `?moodleAssignmentId=${encodeURIComponent(moodleAssignmentId)}`;
+  const rows = await list(`/courses/${encodeURIComponent(id)}/projects${byAssignment}`);
+  if (openTeamProject && rows.length) {
+    const lastProject = remembered(`project:${id}`);
+    const row = rows.find(item => item.project.id === lastProject) ?? rows[0];
+    return { redirect: projectPath(row.project.id) };
   }
-  const teamOptions = teams.map(row => option(row.id, row.name)).join('');
-  openDialog('Новый проект', `<form><div class="field"><label for="assignment">Задание из Moodle</label>
-    <select id="assignment" name="assignment" required>${grouped.map(row => option(row.moodleAssignmentId, row.title)).join('')}</select></div>
-    <div class="field"><label for="team">Группа Moodle</label>
-    <select id="team" name="team">${option('', 'Определить по группировке задания')}${teamOptions}</select></div>${notices}</form>`,
-  async form => {
-    const project = await api('/projects', 'POST', { moodleAssignmentId: Number(form.assignment), teamId: form.team || null });
-    location.hash = projectPath(project.id);
-  }, 'Создать проект');
+  if (moodleAssignmentId !== undefined && course?.role === 'student' && rows.length) {
+    return { redirect: projectPath(rows[0].project.id) };
+  }
+  if (moodleAssignmentId !== undefined) {
+    const assignment = rows[0]?.project.assignment ??
+      await api(`/courses/${encodeURIComponent(id)}/assignments/${encodeURIComponent(moodleAssignmentId)}`);
+    const body = course?.role === 'student'
+      ? sourcePanel(assignment) + `<div class="actions">${button('Создать команду', 'create-team', { primary: true })}</div>`
+      : teamTable(rows);
+    return {
+      courseId: id,
+      assignment,
+      hasProjects: rows.length > 0,
+      body: back(coursePath(id), 'Курс') +
+        heading(course?.title || 'Курс', `Задание: ${assignment.title} · срок ${day(assignment.dueAt)}`) + body,
+    };
+  }
+  const groups = new Map();
+  for (const row of rows) {
+    const assignmentId = row.project.assignment.moodleAssignmentId;
+    if (!groups.has(assignmentId)) groups.set(assignmentId, []);
+    groups.get(assignmentId).push(row);
+  }
+  const body = [...groups.values()].map(group => {
+    const assignment = group[0].project.assignment;
+    return `<div class="course-assignment"><p class="sub">Задание: ${escape(assignment.title)} · срок ${day(assignment.dueAt)}</p>
+      ${teamTable(group)}</div>`;
+  }).join('');
+  return {
+    courseId: id,
+    hasProjects: rows.length > 0,
+    body: back('#/courses', 'Курсы') + heading(course?.title || 'Команды курса') +
+      (body || empty('В этом курсе пока нет проектов.')),
+  };
 }
 
-function stats(summary, projectId, activeState) {
-  return `<div class="stats">${Object.entries(readinessLabels).map(([state, name]) => {
-    const active = activeState === state;
-    const href = projectPath(projectId, active ? 'readiness' : `readiness/${state}`);
-    return `<a class="stat" href="${href}" aria-label="${name} · ${summary.counts[state]}" ${active ? 'aria-current="true"' : ''}>
-      <strong>${summary.counts[state]}</strong><span>${name}</span></a>`;
-  }).join('')}</div>`;
+function createTeam(courseId, assignment) {
+  openDialog('Создать команду',
+    `<p class="note">${escape(assignment.title)}</p><form>${field('Название команды', 'teamName', '', 'maxlength="200" required')}</form>`,
+    async input => {
+      const project = await api('/projects', 'POST', {
+        courseId, moodleAssignmentId: assignment.moodleAssignmentId, teamName: input.teamName,
+      });
+      location.hash = projectPath(project.id);
+    }, 'Создать команду');
 }
 
-function assignmentSource(project, writable, expanded) {
-  const assignment = project.assignment;
-  const warning = project.reviewedRevision !== assignment.revision ?
-    `<div class="notice">Задание обновилось. Сверьте требования с редакцией ${assignment.revision}.
-      ${project.canCoordinate ? '<button data-action="review">Подтвердить сверку</button>' : ''}</div>` : '';
-  const actions = [
-    `<a class="button" href="${escape(assignment.sourceUrl)}" target="_blank" rel="noopener noreferrer">Открыть в Moodle ↗</a>`,
-    project.canCoordinate || !writable ? '<button data-action="sync">Обновить из Moodle</button>' : '',
-  ].join('');
-  return warning + `<section class="card assignment-card">
-    <details ${expanded ? 'open' : ''}><summary><h2>Исходное задание Moodle</h2></summary>
-      <div class="source source-text">${escape(assignment.description)}</div></details>
-    <div class="field-grid"><p>Срок сдачи<br><strong>${date(assignment.dueAt)}</strong></p>
-      <p>Крайний срок<br><strong>${date(assignment.cutoffAt)}</strong></p></div>
-    <p class="hint">Редакция ${assignment.revision} · Последнее обновление ${date(assignment.lastSyncedAt)}</p>
-    <div class="actions">${actions}</div></section>`;
+function sourcePanel(assignment, canSync = false) {
+  const synced = assignment.lastSyncedAt ? ` · Обновлено ${date(assignment.lastSyncedAt)}` : '';
+  return `<div class="panel source row">
+    <div><h2>Исходное задание Moodle</h2>
+    <p class="sub">${escape(assignment.description || 'Описание в Moodle пока недоступно.')}</p>
+    <p class="note">Срок Moodle: ${day(assignment.dueAt)} · Редакция ${assignment.revision}${synced}</p></div>
+    <div class="actions source-actions">
+      ${canSync ? button('Обновить из Moodle', 'sync') : ''}
+      <a class="button" href="${escape(assignment.sourceUrl)}" target="_blank" rel="noopener noreferrer">Открыть в Moodle ↗</a>
+    </div></div>`;
 }
 
-function projectOverview(project) {
-  const people = project.members.map(row => escape(row.fullName)).join(', ');
-  const invite = project.canCoordinate ? '<button data-action="invite">Создать приглашение</button>' : '';
-  return `<div class="card"><h2>${escape(project.team.name)}</h2>
-    <p>${people || 'Участники появятся после первого входа из Moodle.'}</p>${invite}</div>`;
+function workflowActions(project, canSync) {
+  const actions = (demo && canSync ? button('Показать отказ Moodle', 'demo-failure') : '') +
+    (project.canCoordinate ? button('Пригласить участника', 'invite') : '');
+  return actions ? `<div class="actions">${actions}</div>` : '';
+}
+
+function requirementCard(row, state, taskMap) {
+  const linked = row.taskIds.map(id => taskMap.get(id)).filter(Boolean);
+  return `<div class="panel requirement" id="requirement-${row.id}">
+    <div><span class="note">${escape(row.code)}</span><h3>${escape(row.text)}</h3>
+      <p class="note">${linked.length ? linked.map(task =>
+        `<button class="text-button" type="button" data-action="task" data-id="${task.id}">${escape(task.code)} · ${escape(task.title)}</button>`
+      ).join(', ') : 'Нет связанных задач'}</p></div>
+    <div><span class="status">${readinessLabels[state]}</span>
+      ${button('Подробнее →', 'requirement-detail', { id: row.id })}</div>
+  </div>`;
 }
 
 async function requirements(project, writable) {
@@ -181,101 +257,78 @@ async function requirements(project, writable) {
     list(`/projects/${project.id}/tasks`),
   ]);
   const states = new Map(summary.items.map(row => [row.requirementId, row.state]));
-  const actions = writable ? '<button data-action="requirement-new" class="primary">Добавить требование</button>' : '';
-  const html = rows.map(row => `<div class="requirement" id="requirement-${row.id}">
-    <div class="row"><strong>${escape(row.code)} · ${escape(row.text)}</strong>
-      <span class="pill ${pillTone[states.get(row.id)]}">${readinessLabels[states.get(row.id)]}</span></div>
-    <p>${row.taskIds.length ? 'Связанные задачи: ' + row.taskIds.map(id => {
-      const task = tasks.find(item => item.id === id);
-      return task ? `<button type="button" class="quiet" data-action="task" data-id="${id}">${escape(task.code)} · ${escape(task.title)}</button>` : '';
-    }).join(' ') : 'Нет связанных задач'}</p>
-    ${writable ? `<button data-action="requirement-edit" data-id="${row.id}">Изменить</button>` : ''}</div>`).join('');
-  return { html: `<div class="actions actions-block">${actions}</div>${html || empty('Выделите первое требование из задания Moodle.')}`, rows };
+  const taskMap = new Map(tasks.map(task => [task.id, task]));
+  const cards = rows.map(row => requirementCard(row, states.get(row.id), taskMap)).join('');
+  return `<div class="row"><p class="note">${amount(rows.length, { one: 'требование', few: 'требования', many: 'требований', other: 'требования' })} · выделены из задания вручную</p>
+    ${writable ? button('Добавить требование', 'requirement-new', { primary: true }) : ''}</div>
+    ${cards || empty('Выделите первое требование из задания Moodle.')}`;
 }
 
 async function board(project, writable, mine) {
-  const rows = await list(`/projects/${project.id}/tasks${mine ? '?assignee=me' : ''}`);
+  const [tasks, requirementsList] = await Promise.all([
+    list(`/projects/${project.id}/tasks${mine ? '?assignee=me' : ''}`),
+    list(`/projects/${project.id}/requirements`),
+  ]);
   const members = new Map(project.members.map(row => [row.id, row.fullName]));
+  const requirementCodes = new Map(requirementsList.map(row => [row.id, row.code]));
   const columns = Object.entries(statusLabels).map(([status, label]) => {
-    const visible = rows.filter(row => row.status === status);
-    const cards = visible.map(task => `<button class="task" data-action="task" data-id="${task.id}">
-      <span class="pill">${escape(task.code)}${task.parentId ? ' · Подзадача' : ''}</span><strong>${escape(task.title)}</strong>
-      <span class="task-foot"><span>${escape(members.get(task.assigneeId) ?? 'Без ответственного')}</span>
-      <span>Ссылки: ${task.resultLinks.length}</span></span></button>`).join('');
-    return `<section class="column"><h3>${label}<span>${visible.length}</span></h3>${cards || '<p class="hint">Нет задач</p>'}</section>`;
+    const rows = tasks.filter(task => task.status === status);
+    const cards = rows.map(task => {
+      const extra = task.requirementIds.map(id => requirementCodes.get(id)).filter(Boolean);
+      if (task.parentId) extra.push('Подзадача');
+      return `<button class="panel task" type="button" data-action="task" data-id="${task.id}">
+        <small>${escape([task.code, ...extra].join(' · '))}</small><strong>${escape(task.title)}</strong>
+        <small>${escape(members.get(task.assigneeId) || 'Без ответственного')}${task.dueAt ? ` · до ${day(task.dueAt).slice(0, 5)}` : ''}</small>
+      </button>`;
+    }).join('');
+    return `<section class="panel column"><h2>${label} · ${rows.length}</h2>${cards || '<p class="note">Задач нет</p>'}</section>`;
   }).join('');
-  return `<div class="actions actions-block">
-    ${writable ? '<button class="primary" data-action="task-new">Добавить задачу</button>' : ''}
-    ${writable ? `<a class="button" href="${projectPath(project.id, mine ? 'board' : 'board/mine')}">${mine ? 'Все задачи' : 'Мои задачи'}</a>` : ''}</div>
+  return `<div class="row">${writable ? `<label class="note"><input type="checkbox" id="mine-filter" ${mine ? 'checked' : ''}>
+    Только мои задачи (${escape(me.user.fullName.split(' ')[0])})</label>
+    ${button('Добавить задачу', 'task-new', { primary: true })}` : ''}</div>
     <div class="board">${columns}</div>`;
 }
 
 async function readiness(project, state) {
-  const summary = await api(`/projects/${project.id}/readiness`);
-  const activeState = Object.hasOwn(readinessLabels, state) ? state : null;
-  const items = activeState ? summary.items.filter(row => row.state === activeState) : summary.items;
-  const rows = items.map(row => `<tr><td><a href="${projectPath(project.id, 'requirements/' + row.requirementId)}">
-    ${escape(row.code)} · ${escape(row.text)}</a></td>
-    <td><span class="pill ${pillTone[row.state]}">${readinessLabels[row.state]}</span></td><td>${row.taskIds.length}</td></tr>`).join('');
-  const notice = summary.needsReview ? '<div class="notice">Требуется сверка новой редакции задания.</div>' : '';
-  return `${notice}${stats(summary, project.id, activeState)}<p class="actions">
-    <a class="button" href="/api/v1/projects/${project.id}/export.csv">Скачать CSV</a>
-    ${activeState ? `<a class="button" href="${projectPath(project.id, 'readiness')}">Все требования</a>` : ''}</p>
-    ${rows ? `<div class="card table-card"><table><thead><tr><th>Требование</th><th>Состояние</th><th>Задач</th></tr></thead>
-      <tbody>${rows}</tbody></table></div>` : empty(activeState ? 'В этом состоянии нет требований.' : 'Требования пока не добавлены.')}`;
-}
-
-async function openProject(id, tab = 'overview', subpage) {
-  const project = await api(`/projects/${id}`);
-  selectedProject = project;
-  selectedCourse = project.assignment.courseId;
-  const writable = me.courseRoles.find(row => row.courseId === selectedCourse)?.role === 'student';
-  const tabs = Object.entries({ overview: 'Обзор', requirements: 'Требования', board: 'Доска', readiness: 'Готовность' });
-  const navigation = tabs.map(([key, label]) => `<a role="tab" aria-selected="${key === tab}" href="${projectPath(id, key)}">${label}</a>`).join('');
-  let details;
-  if (tab === 'requirements') details = (await requirements(project, writable)).html;
-  else if (tab === 'board') details = await board(project, writable, subpage === 'mine');
-  else if (tab === 'readiness') details = await readiness(project, subpage);
-  else details = projectOverview(project);
-  return heading(project.team.name, project.assignment.title) + assignmentSource(project, writable, tab === 'overview') +
-    `<nav class="tabs" role="tablist" aria-label="Разделы проекта">${navigation}</nav>${details}`;
-}
-
-async function taskDialog(taskId) {
-  const project = selectedProject;
-  const [task, requirementsList, comments] = await Promise.all([
-    api(`/tasks/${taskId}`), list(`/projects/${project.id}/requirements`),
-    api(`/tasks/${taskId}/comments`),
+  const [summary, tasks] = await Promise.all([
+    api(`/projects/${project.id}/readiness`), list(`/projects/${project.id}/tasks`),
   ]);
-  const readOnly = me.courseRoles.find(row => row.courseId === project.assignment.courseId)?.role !== 'student';
-  const members = option('', 'Не назначен') + project.members.map(row => option(row.id, row.fullName, task.assigneeId === row.id)).join('');
-  const choices = requirementsList.map(row => `<label class="check">
-    <input type="checkbox" data-link="${row.id}" ${task.requirementIds.includes(row.id) ? 'checked' : ''} ${readOnly ? 'disabled' : ''}>
-    ${escape(row.code)} · ${escape(row.text)}</label>`).join('');
-  const links = task.resultLinks.map(link => `<li><a href="${escape(link.url)}" target="_blank" rel="noopener noreferrer">${escape(link.url)}</a>
-    ${readOnly ? '' : `<button type="button" class="quiet" data-delete-link="${link.id}">Удалить</button>`}</li>`).join('');
-  const related = `<fieldset class="related-requirements"><legend>Связанные требования</legend>${choices || 'Требований пока нет.'}</fieldset>`;
-  const controls = readOnly ? `<p>${escape(task.description)}</p><p>Статус: ${statusLabels[task.status]}</p>
-      <p>Срок задачи: ${date(task.dueAt)}</p><p>Ответственный: ${escape(project.members.find(row => row.id === task.assigneeId)?.fullName ?? 'Не назначен')}</p>`
-    : `<form>${titleInput(task.title)}${descriptionInput('Описание', 'description', task.description)}
-      <div class="field-grid"><div class="field"><label for="status">Статус</label><select id="status" name="status">
-      ${Object.entries(statusLabels).map(([key, label]) => option(key, label, key === task.status)).join('')}</select></div>
-      <div class="field"><label for="assignee">Ответственный</label><select id="assignee" name="assignee" ${project.canCoordinate ? '' : 'disabled'}>${members}</select></div></div>
-      <div class="field"><label for="due">Срок задачи</label><input id="due" name="due" type="datetime-local" value="${localDate(task.dueAt)}"></div></form>`;
-  openDialog(`${task.code} · ${task.title}`, controls + related + `
-    <section><h3>Ссылки на результаты</h3><ul class="link-list">${links || '<li>Ссылок пока нет.</li>'}</ul>
-    ${readOnly ? '' : '<div class="actions"><input aria-label="Ссылка на результат" id="result-url" type="url" placeholder="https://…"><button type="button" data-add-link>Добавить ссылку</button></div>'}</section>
-    <section class="task-extras"><h3>Комментарии</h3>${comments.items.map(row => `<p><small>${evidenceName(row.authorId)} · ${date(row.createdAt)}</small><br>${escape(row.body)}</p>`).join('')}
-    ${readOnly ? '' : '<div class="field"><label for="comment">Комментарий</label><textarea id="comment" maxlength="4000"></textarea><button type="button" data-add-comment>Опубликовать</button></div><button type="button" data-subtask>Добавить подзадачу</button>'}</section>
-    <p role="alert" id="task-error"></p>`, readOnly ? null : async form => {
-    const patch = { version: task.version, title: form.title, description: form.description, status: form.status,
-      dueAt: form.due ? new Date(form.due).toISOString() : null };
-    if (project.canCoordinate) patch.assigneeId = form.assignee || null;
-    await api(`/tasks/${task.id}`, 'PATCH', patch);
-    toast('Задача сохранена');
-    void render();
-  });
-  if (!readOnly) bindTaskActions(task);
+  const filter = Object.hasOwn(readinessLabels, state) ? state : null;
+  const taskMap = new Map(tasks.map(task => [task.id, task]));
+  const items = summary.items.filter(row => !filter || row.state === filter);
+  const stats = Object.entries(readinessLabels).map(([key, label]) =>
+    `<a class="panel stat" href="${projectPath(project.id, filter === key ? 'readiness' : `readiness/${key}`)}"
+      ${filter === key ? 'aria-current="true"' : ''}><strong>${summary.counts[key]}</strong>${label}</a>`).join('');
+  const cards = items.map(row => requirementCard({ ...row, id: row.requirementId }, row.state, taskMap)).join('');
+  return `<div class="stats">${stats}</div><section><h2>Покрытие требований</h2>
+    ${cards || empty(filter ? 'В этом состоянии нет требований.' : 'Требования пока не добавлены.')}</section>`;
+}
+
+async function openProject(id, tab, subpage) {
+  const project = await api(`/projects/${encodeURIComponent(id)}`);
+  const writable = courseRole(project.assignment.courseId)?.role === 'student';
+  const canSync = project.canCoordinate || !writable;
+  const active = Object.hasOwn(tabs, tab) ? tab : 'requirements';
+  if (tab === 'moodle-unavailable') {
+    return { project, courseId: project.assignment.courseId, outage: true };
+  }
+  const navigation = Object.entries(tabs).map(([key, label]) =>
+    `<a role="tab" aria-selected="${key === active}" ${key === active ? 'aria-current="page"' : ''}
+      href="${projectPath(project.id, key)}">${label}</a>`).join('');
+  const warning = project.reviewedRevision !== project.assignment.revision
+    ? `<div class="notice row">Требуется сверка новой редакции задания.
+        ${project.canCoordinate ? button('Подтвердить сверку', 'review') : ''}</div>` : '';
+  let details;
+  if (active === 'board') details = await board(project, writable, subpage === 'mine');
+  else if (active === 'readiness') details = await readiness(project, subpage);
+  else details = await requirements(project, writable);
+  return {
+    project, courseId: project.assignment.courseId, active,
+    body: projectTitle(project) + sourcePanel(project.assignment, canSync) + warning +
+      `<nav class="tabs" role="tablist" aria-label="Разделы проекта">${navigation}</nav>` +
+      details + workflowActions(project, canSync) + (active === 'readiness' ?
+        `<div><a class="back" href="/api/v1/projects/${project.id}/export.csv">Скачать CSV</a></div>` : ''),
+  };
 }
 
 function localDate(iso) {
@@ -284,47 +337,124 @@ function localDate(iso) {
   return new Date(parsed.valueOf() - parsed.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-function bindTaskActions(task) {
+function taskComment(project, row) {
+  const member = project.members.find(person => person.id === row.authorId);
+  return `<p><small>${escape(member?.fullName || 'Участник команды')} · ${date(row.createdAt)}</small><br>${escape(row.body)}</p>`;
+}
+
+async function taskDialog(taskId) {
+  const project = selectedProject;
+  const [task, requirementsList, comments] = await Promise.all([
+    api(`/tasks/${taskId}`), list(`/projects/${project.id}/requirements`), api(`/tasks/${taskId}/comments`),
+  ]);
+  const writable = courseRole(project.assignment.courseId)?.role === 'student';
+  const members = option('', 'Не назначен') +
+    project.members.map(row => option(row.id, row.fullName, row.id === task.assigneeId)).join('');
+  const statuses = Object.entries(statusLabels).map(([key, label]) => option(key, label, key === task.status)).join('');
+  const controls = writable
+    ? field('Название', 'title', task.title, 'maxlength="200" required') + `<div class="field-row">
+      <label class="field"><strong>Ответственный</strong><select class="field-box" name="assignee" ${project.canCoordinate ? '' : 'disabled'}>${members}</select></label>
+      <label class="field"><strong>Статус</strong><select class="field-box" name="status">${statuses}</select></label></div>` +
+      field('Срок задачи', 'due', localDate(task.dueAt), 'type="datetime-local"') +
+      field('Ссылка на результат', 'resultUrl', '', 'type="url" maxlength="2000" placeholder="https://…"')
+    : `<p>${escape(task.title)}</p><p>Ответственный: ${escape(project.members.find(row => row.id === task.assigneeId)?.fullName || 'Не назначен')}</p>
+      <p>Статус: ${statusLabels[task.status]}</p><p>Срок задачи: ${date(task.dueAt)}</p>`;
+  const choices = requirementsList.map(row => `<label><input type="checkbox" data-link="${row.id}"
+    ${task.requirementIds.includes(row.id) ? 'checked' : ''} ${writable ? '' : 'disabled'}>
+    ${escape(row.code)} · ${escape(row.text)}</label>`).join('');
+  const related = `<fieldset class="panel field-group"><legend>Связанные требования</legend>
+    ${choices || 'Требований пока нет.'}</fieldset>`;
+  const links = task.resultLinks.map(link => `<li><a href="${escape(link.url)}" target="_blank" rel="noopener noreferrer">${escape(link.url)}</a>
+    ${writable ? `<button type="button" class="text-button" data-delete-link="${link.id}">Удалить</button>` : ''}</li>`).join('');
+  const commentsHtml = comments.items.map(row => taskComment(project, row)).join('');
+  const extras = `<details class="extras"><summary>Описание, ссылки и комментарии</summary>
+    ${writable ? area('Описание', 'description', task.description) : `<p>${escape(task.description)}</p>`}
+    ${links ? `<ul class="link-list">${links}</ul>` : '<p class="note">Ссылок пока нет.</p>'}
+    <div id="task-comments">${commentsHtml}</div>
+    ${writable ? `${area('Комментарий', 'comment')}<div class="actions">
+      <button class="button" type="button" data-add-comment>Опубликовать</button>
+      <button class="button" type="button" data-subtask>Добавить подзадачу</button></div>` : ''}
+  </details>`;
+  const body = `<p class="note">${escape(project.assignment.title)}</p>
+    <div class="fields">${controls}${related}${extras}</div><p role="alert" id="task-error"></p>`;
+  openDialog(task.code, writable ? `<form>${body}</form>` : body, writable ? async input => {
+    const patch = {
+      version: task.version, title: input.title, description: input.description, status: input.status,
+      dueAt: input.due ? new Date(input.due).toISOString() : null,
+    };
+    if (project.canCoordinate) patch.assigneeId = input.assignee || null;
+    if (input.resultUrl.trim()) patch.resultUrl = input.resultUrl.trim();
+    await api(`/tasks/${task.id}`, 'PATCH', patch);
+    toast('Задача сохранена');
+    await render();
+  } : null, 'Показать результат сохранения', 'Диалог поверх доски');
+  if (writable) bindTaskActions(task, project);
+}
+
+function bindTaskActions(task, project) {
   const error = document.querySelector('#task-error');
-  const apply = async (event, action, reload = false) => {
-    const control = event.currentTarget;
+  const apply = async (control, action) => {
     control.disabled = true;
     try {
       await action();
-      if (reload) await taskDialog(task.id);
-      else error.textContent = '';
-      void render();
+      error.textContent = '';
+      await render();
     } catch (issue) {
       if (control.type === 'checkbox') control.checked = !control.checked;
-      error.textContent = message(issue);
+      error.textContent = issue.message;
     } finally {
       control.disabled = false;
     }
   };
-  dialogContent.querySelectorAll('[data-link]').forEach(input => input.addEventListener('change', event => {
-    void apply(event, () => api(`/requirements/${input.dataset.link}/tasks/${task.id}`, input.checked ? 'PUT' : 'DELETE'));
+  dialogContent.querySelectorAll('[data-link]').forEach(input => input.addEventListener('change', () => {
+    void apply(input, () => api(`/requirements/${input.dataset.link}/tasks/${task.id}`, input.checked ? 'PUT' : 'DELETE'));
   }));
-  dialogContent.querySelectorAll('[data-delete-link]').forEach(button => button.addEventListener('click', event => {
-    void apply(event, () => api(`/result-links/${button.dataset.deleteLink}`, 'DELETE'), true);
+  dialogContent.querySelectorAll('[data-delete-link]').forEach(control => control.addEventListener('click', () => {
+    void apply(control, async () => {
+      await api(`/result-links/${control.dataset.deleteLink}`, 'DELETE');
+      const item = control.closest('li');
+      const links = item.parentElement;
+      item.remove();
+      if (!links.children.length) {
+        links.insertAdjacentHTML('afterend', '<p class="note">Ссылок пока нет.</p>');
+        links.remove();
+      }
+    });
   }));
-  dialogContent.querySelector('[data-add-link]').addEventListener('click', event => {
-    const url = dialogContent.querySelector('#result-url').value;
-    void apply(event, () => api(`/tasks/${task.id}/result-links`, 'POST', { url }), true);
-  });
   dialogContent.querySelector('[data-add-comment]').addEventListener('click', event => {
-    const body = dialogContent.querySelector('#comment').value;
-    void apply(event, () => api(`/tasks/${task.id}/comments`, 'POST', { body }), true);
+    const comments = dialogContent.querySelector('#task-comments');
+    const input = dialogContent.querySelector('[name="comment"]');
+    const body = input.value;
+    void apply(event.currentTarget, async () => {
+      const comment = await api(`/tasks/${task.id}/comments`, 'POST', { body });
+      comments.insertAdjacentHTML('beforeend', taskComment(project, comment));
+      if (input.value === body) input.value = '';
+    });
   });
   dialogContent.querySelector('[data-subtask]').addEventListener('click', () => createTask(task.id));
 }
 
 function createTask(parentId = null) {
+  const project = selectedProject;
   openDialog(parentId ? 'Новая подзадача' : 'Новая задача',
-    `<form>${titleInput('')}${descriptionInput('Описание', 'description')}</form>`, async form => {
-      await api(`/projects/${selectedProject.id}/tasks`, 'POST', { title: form.title, description: form.description, parentId });
+    `<form>${field('Название', 'title', '', 'maxlength="200" required')}${area('Описание', 'description')}</form>`,
+    async input => {
+      await api(`/projects/${project.id}/tasks`, 'POST', { ...input, parentId });
       toast('Задача создана');
-      void render();
+      await render();
     }, 'Создать');
+}
+
+async function requirementDetails(id) {
+  const project = selectedProject;
+  const row = await api(`/requirements/${id}`);
+  const writable = courseRole(project.assignment.courseId)?.role === 'student';
+  const tasks = await list(`/projects/${project.id}/tasks`);
+  const linked = tasks.filter(task => row.taskIds.includes(task.id));
+  openDialog(`${row.code} · ${row.text}`, `<div class="fields">
+    <strong>Связанные задачи</strong>
+    ${linked.map(task => button(escape(task.title), 'task', { id: task.id })).join('') || '<p>Нет связанных задач</p>'}
+    ${writable ? `<div>${button('Изменить', 'requirement-edit', { id })}</div>` : ''}</div>`);
 }
 
 async function editRequirement(id) {
@@ -332,154 +462,247 @@ async function editRequirement(id) {
   const seen = await list(`/projects/${project.id}/requirements`);
   const row = seen.find(item => item.id === id);
   const next = Math.max(0, ...seen.map(item => Number(/^R-(\d+)$/.exec(item.code)?.[1] ?? 0))) + 1;
-  const input = row ? '' : `<div class="field"><label for="code">Код</label>
-    <input id="code" name="code" maxlength="20" value="R-${String(next).padStart(2, '0')}" required></div>`;
+  const code = row ? '' : field('Код', 'code', `R-${String(next).padStart(2, '0')}`, 'maxlength="20" required');
   openDialog(row ? 'Изменить требование' : 'Новое требование',
-    `<form>${input}${descriptionInput('Текст требования', 'text', row?.text, true)}</form>`, async form => {
+    `<form>${code}${area('Текст требования', 'text', row?.text, true)}</form>`, async input => {
       const path = row ? `/requirements/${row.id}` : `/projects/${project.id}/requirements`;
-      await api(path, row ? 'PATCH' : 'POST', form);
+      await api(path, row ? 'PATCH' : 'POST', input);
       toast('Требование сохранено');
-      void render();
+      await render();
     });
 }
 
 async function settings() {
   const id = me.adminConnectionIds[0];
   if (!id) return empty('Настройки доступны администратору установки.');
-  const connection = await api(`/connections/${id}`);
-  const labels = { baseUrl: 'Адрес Moodle', issuer: 'Issuer', clientId: 'Client ID', deploymentId: 'Deployment ID', jwksUrl: 'JWKS URL', authUrl: 'Authorization URL' };
-  const fields = Object.entries(labels).map(([key, label]) => `<div class="field"><label for="${key}">${label}</label>
-    <input id="${key}" name="${key}" value="${escape(connection[key])}" required></div>`).join('');
-  return heading('Администрирование', 'Настройки Moodle') + `<form id="connection-form" class="card settings" data-id="${id}">
-    ${fields}<div class="field"><label for="serviceSecret">Токен Web Services</label>
-      <input id="serviceSecret" name="serviceSecret" type="password" autocomplete="new-password"></div>
-    <div class="actions"><button class="primary" type="submit">Сохранить</button><button data-action="check-connection" data-id="${id}" type="button">Проверить подключение</button></div>
-    <p role="status" id="connection-status"></p></form>`;
+  settingsConnection = await api(`/connections/${id}`);
+  const label = (name, key) => field(name, key, settingsConnection[key], 'required');
+  const registration = demo ? '' : `<details class="extras"><summary>Параметры LTI</summary>
+    ${label('Issuer', 'issuer')}${label('JWKS URL', 'jwksUrl')}${label('Authorization URL', 'authUrl')}</details>`;
+  return heading('Подключение Moodle', 'Параметры регистрации внешнего инструмента в учебной установке.') +
+    `<form id="connection-form" class="panel settings"><h2>Moodle университета</h2><div class="fields">
+      ${label('Адрес Moodle', 'baseUrl')}
+      <div class="field-row">${label('Client ID', 'clientId')}${label('Deployment ID', 'deploymentId')}</div>
+      ${field(demo ? 'Сервисный секрет · только заглушка' : 'Сервисный секрет', 'serviceSecret', '',
+          `type="password" autocomplete="new-password" ${demo ? 'placeholder="Не вводите настоящий токен"' : ''}`)}
+      ${registration}</div>
+      <div class="actions">${button('Проверить подключение', 'check-connection', { id })}
+        <button class="button primary" type="submit">Показать результат сохранения</button></div>
+      <p role="status" id="connection-status"></p></form>`;
+}
+
+function invitationDialog(token) {
+  openDialog('Принять приглашение', '<form><p>Подтвердите вступление в команду проекта.</p></form>', async () => {
+    const joined = await api('/invitations/accept', 'POST', { token });
+    sessionStorage.removeItem('studytask-pending-invitation');
+    toast('Вы вступили в команду');
+    location.hash = projectPath(joined.projectId);
+  }, 'Принять приглашение');
+}
+
+function outageBody(project) {
+  const lastSynced = failure?.projectId === project.id ? failure.lastSyncedAt : project.assignment.lastSyncedAt;
+  return `<p class="state-title">Отдельный экран отказа</p>${back(projectPath(project.id), 'Проект команды')}
+    <h1>Moodle недоступен</h1><p class="sub">Не удалось обновить исходное задание.</p>
+    <div class="panel">Последняя успешная синхронизация: ${date(lastSynced)}</div>
+    <div class="actions">${button('Повторить', 'sync', { primary: true })}
+    <a class="button" href="${projectPath(project.id, 'board')}">Продолжить работу</a></div>
+    <p id="sync-error" class="error" role="alert"></p>`;
+}
+
+function navigation(section, context) {
+  const { courseId, assignment, project } = context;
+  const course = courseRole(courseId);
+  const lastCourse = courseRole(remembered('course'))?.courseId;
+  const listedCourse = context.courses?.find(row => row.id === lastCourse) ??
+    context.courses?.find(row => row.teamCount) ?? context.courses?.[0];
+  const courseTarget = courseId ?? (context.courses ? listedCourse?.id : lastCourse);
+  const hasProjects = context.hasProjects ?? (listedCourse ?
+    listedCourse.teamCount > 0 : Boolean(remembered(`project:${courseTarget}`)));
+  const projectTarget = project ? projectPath(project.id) :
+    hasProjects && courseTarget ? projectInCoursePath(courseTarget, assignment?.moodleAssignmentId) : null;
+  const entries = {
+    'courses-nav': ['#/courses', section === 'courses'],
+    'teams-nav': [courseTarget ? coursePath(courseTarget) : null, section === 'course'],
+    'project-nav': [projectTarget, section === 'project' && Boolean(project)],
+    'settings-nav': ['#/settings', section === 'settings'],
+  };
+  for (const [id, [href, active]] of Object.entries(entries)) {
+    const link = document.querySelector(`#${id} a`);
+    if (href) {
+      link.href = href;
+      link.removeAttribute('aria-disabled');
+    } else {
+      link.removeAttribute('href');
+      link.setAttribute('aria-disabled', 'true');
+    }
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  document.querySelector('#settings-nav').hidden = !me?.adminConnectionIds.length;
+  const profile = document.querySelector('#profile');
+  profile.hidden = !me;
+  const role = course?.role ?? me?.courseRoles[0]?.role;
+  const label = section === 'settings' && me?.adminConnectionIds.length ? 'Администратор' :
+    role === 'teacher' ? 'Преподаватель' : project?.canCoordinate ? 'Координатор' : role === 'student' ? 'Студент' : 'Администратор';
+  if (me) profile.textContent = `${label} · ${me.user.fullName}`;
+  document.querySelector('#breadcrumb').textContent =
+    section === 'project' && project ? `${course?.title || 'Курс'} / ${project.team.name}` :
+    section === 'course' ? `${course?.title || 'Курс'} / Команды` :
+    section === 'settings' ? 'Настройки / Moodle' : 'Курсы';
+  document.querySelectorAll('[data-demo]').forEach(row => { row.hidden = !demo; });
+  const demoRole = document.querySelector('#demo-role');
+  demoRole.value = !me ? '' : label === 'Преподаватель' ? 'teacher' : label === 'Администратор' ? 'admin' :
+    me.user.fullName.startsWith('Анна') ? 'other-team' :
+    project?.canCoordinate || me.user.fullName.startsWith('Михаил') ? 'coordinator' : 'student';
 }
 
 async function render() {
   const route = ++lastRoute;
-  const [section, id, tab, subpage] = location.hash.replace(/^#\/?/, '').split('/');
-  let html;
+  const [section = 'courses', id, tab, subpage] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  let context = {};
   if (!me) {
-    const title = section === 'error' ? 'Запуск не подтверждён' : 'Вход через Moodle';
-    html = heading('StudyTask', title, 'Откройте внешний инструмент StudyTask в курсе Moodle.') +
-      (demo ? '<a class="button primary" href="/demo/moodle">Открыть учебный Moodle</a>' : '');
+    if (section === 'invite' && invitationPattern.test(id)) sessionStorage.setItem('studytask-pending-invitation', id);
+    context.body = heading(section === 'error' ? 'Запуск не подтверждён' : 'Вход через Moodle',
+      'Откройте внешний инструмент StudyTask в курсе Moodle.') +
+      (demo ? '<div><a class="button primary" href="/demo/moodle">Открыть учебный Moodle</a></div>' : '');
   } else {
     try {
-      if (section === 'course' && id) html = await courseOverview(id);
-      else if (section === 'project' && id) html = await openProject(id, tab, subpage);
-      else if (section === 'settings') html = await settings();
+      if (section === 'course' && id) {
+        const assignmentId = tab === 'assignment' || tab === 'project' ? subpage : undefined;
+        context = await openCourse(id, assignmentId, tab === 'project');
+      }
+      else if (section === 'project' && id) context = await openProject(id, tab, subpage);
+      else if (section === 'settings') context.body = await settings();
       else if (section === 'invite') {
-        html = heading('Команда', 'Принять приглашение') + `<form id="invitation-form" class="card settings">
-          <div class="field"><label for="invite-token">Токен приглашения</label><input id="invite-token" name="token" value="${escape(id)}" required></div>
-          <button type="submit" class="primary">Подтвердить</button></form>`;
-      } else html = await courses();
+        context.body = heading('Приглашение в команду');
+        if (invitationPattern.test(id)) context.invitation = id;
+        else context.body += empty('Ссылка-приглашение недействительна.');
+      } else context = await courses();
     } catch (error) {
-      html = heading('StudyTask', error.status === 404 ? 'Объект недоступен' : 'Не удалось открыть страницу') +
-        `<div class="notice error" role="alert">${escape(message(error))}</div><a href="#/courses">К курсам</a>`;
+      context.body = heading(error.status === 404 ? 'Объект недоступен' : 'Не удалось открыть страницу') +
+        `<div class="notice error" role="alert">${escape(error.message)}</div>${back('#/courses', 'Курсы')}`;
     }
   }
   if (route !== lastRoute) return;
-  content.innerHTML = '<div id="page-error" hidden role="alert" class="notice error"></div>' + html;
-  const teamsNav = document.querySelector('#teams-nav');
-  teamsNav.hidden = !selectedCourse;
-  if (selectedCourse) teamsNav.href = coursePath(selectedCourse);
-  const projectNav = document.querySelector('#project-nav');
-  projectNav.hidden = !selectedProject;
-  if (selectedProject) projectNav.href = projectPath(selectedProject.id);
-  const profile = document.querySelector('#profile');
-  profile.hidden = !me;
-  if (me) {
-    const role = me.courseRoles[0]?.role;
-    profile.textContent = `${me.user.fullName} · ${role === 'teacher' ? 'Преподаватель' : role === 'student' ? 'Студент' : 'Администратор'}`;
+  if (context.redirect) {
+    location.replace(context.redirect);
+    return;
   }
-  document.querySelector('#settings-nav').hidden = !me?.adminConnectionIds.length;
-  document.querySelectorAll('[data-demo]').forEach(row => { row.hidden = !demo; });
-  document.querySelector('#breadcrumb').textContent = { course: 'Команды курса', project: 'Проект команды', settings: 'Настройки Moodle' }[section] ?? 'Курсы';
-  if (section === 'project' && tab === 'requirements' && subpage) {
-    document.getElementById(`requirement-${subpage}`)?.scrollIntoView({ block: 'center' });
+  if (context.courseId && (!context.assignment || context.hasProjects)) {
+    sessionStorage.setItem(navigationKey('course'), context.courseId);
+  }
+  if (context.project) {
+    sessionStorage.setItem(navigationKey(`project:${context.courseId}`), context.project.id);
+  }
+  selectedCourse = context.courseId;
+  selectedAssignment = context.assignment;
+  selectedProject = context.project;
+  currentTab = context.active;
+  screen.hidden = Boolean(context.outage);
+  syncScreen.hidden = !context.outage;
+  if (context.outage) {
+    syncScreen.innerHTML = outageBody(selectedProject);
+  } else {
+    content.innerHTML = '<div id="page-error" hidden role="alert" class="notice error"></div>' + context.body;
+    if (section === 'project' && tab === 'requirements' && subpage) {
+      document.getElementById(`requirement-${subpage}`)?.scrollIntoView({ block: 'center' });
+    }
+  }
+  navigation(section, context);
+  if (context.invitation && !modal.open) invitationDialog(context.invitation);
+}
+
+async function syncProject(project, simulate = false) {
+  try {
+    if (simulate) await request('/demo/moodle/next-sync-fails', 'POST');
+    await api(`/assignments/${project.assignment.id}/sync`, 'POST');
+    toast('Данные Moodle обновлены');
+    if (!syncScreen.hidden) {
+      const returnTab = failure?.projectId === project.id ? failure.tab : 'requirements';
+      failure = undefined;
+      location.hash = projectPath(project.id, returnTab);
+    } else await render();
+  } catch (error) {
+    if (error.status !== 503) throw error;
+    if (syncScreen.hidden) {
+      failure = {
+        projectId: project.id, tab: currentTab || 'requirements',
+        lastSyncedAt: error.details?.lastSyncedAt || project.assignment.lastSyncedAt,
+      };
+      location.hash = projectPath(project.id, 'moodle-unavailable');
+    } else document.querySelector('#sync-error').textContent = error.message;
   }
 }
 
-function showError(error, syncFailure = false) {
-  const box = document.querySelector('#page-error');
-  box.hidden = false;
-  box.textContent = message(error);
-  if (syncFailure) {
-    box.insertAdjacentHTML('beforeend', `<div class="actions sync-recovery">
-      <button type="button" data-action="sync">Повторить</button>
-      <a class="button" href="${projectPath(selectedProject.id, 'board')}">Продолжить работу</a>
-    </div>`);
-  }
-}
-
-content.addEventListener('click', async event => {
-  const button = event.target.closest('button[data-action]');
-  if (!button) return;
-  button.disabled = true;
-  const box = document.querySelector('#page-error');
-  box.hidden = true;
+async function handleAction(event) {
+  const control = event.target.closest('button[data-action]');
+  if (!control) return;
+  control.disabled = true;
+  const errorBox = document.querySelector('#page-error');
+  if (errorBox) errorBox.hidden = true;
   const project = selectedProject;
   try {
-    switch (button.dataset.action) {
-      case 'choose': await chooseAssignment(); break;
-      case 'task': await taskDialog(button.dataset.id); break;
+    switch (control.dataset.action) {
+      case 'create-team': createTeam(selectedCourse, selectedAssignment); break;
+      case 'task': await taskDialog(control.dataset.id); break;
       case 'task-new': createTask(); break;
       case 'requirement-new': await editRequirement(); break;
-      case 'requirement-edit': await editRequirement(button.dataset.id); break;
-      case 'sync':
-        await api(`/assignments/${project.assignment.id}/sync`, 'POST');
-        toast('Данные Moodle обновлены');
-        await render();
-        break;
+      case 'requirement-detail': await requirementDetails(control.dataset.id); break;
+      case 'requirement-edit': await editRequirement(control.dataset.id); break;
+      case 'sync': await syncProject(project); break;
+      case 'demo-failure': await syncProject(project, true); break;
       case 'review':
         await api(`/projects/${project.id}/review`, 'POST', { revision: project.assignment.revision });
         await render();
         break;
       case 'check-connection':
-        await api(`/connections/${button.dataset.id}/check`, 'POST');
+        await api(`/connections/${control.dataset.id}/check`, 'POST');
         document.querySelector('#connection-status').textContent = 'Подключение доступно.';
         break;
       case 'invite': {
-        const invitation = await api(`/teams/${project.teamId}/invitations`, 'POST',
+        const invitation = await api(`/projects/${project.id}/invitations`, 'POST',
           { expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString() });
         const url = `${location.origin}/#/invite/${invitation.token}`;
-        openDialog('Приглашение в команду', `<p>Передайте ссылку участнику этой группы Moodle.</p>
-          <input value="${escape(url)}" aria-label="Ссылка для приглашения" readonly>
-          <p class="hint">Действительно до ${date(invitation.expiresAt)}.</p>`);
+        openDialog('Приглашение в команду', `<div class="fields">
+          <p>Передайте ссылку студенту этого курса.</p>
+          ${field('Ссылка для приглашения', 'inviteLink', url, 'readonly')}
+          <p class="note">Действительно до ${date(invitation.expiresAt)}.</p></div>`);
+        dialogContent.querySelector('[name="inviteLink"]').select();
         break;
       }
     }
   } catch (error) {
-    showError(error, button.dataset.action === 'sync' && error.status === 503);
+    if (!syncScreen.hidden) document.querySelector('#sync-error').textContent = error.message;
+    else showError(error);
   } finally {
-    button.disabled = false;
+    control.disabled = false;
+  }
+}
+
+for (const area of [content, syncScreen, dialogContent]) area.addEventListener('click', event => void handleAction(event));
+content.addEventListener('change', event => {
+  if (event.target.id === 'mine-filter') {
+    location.hash = projectPath(selectedProject.id, event.target.checked ? 'board/mine' : 'board');
   }
 });
-
 content.addEventListener('submit', async event => {
-  if (!['connection-form', 'invitation-form'].includes(event.target.id)) return;
+  if (event.target.id !== 'connection-form') return;
   event.preventDefault();
-  const form = event.target;
-  const data = Object.fromEntries(new FormData(form));
+  const data = Object.fromEntries(new FormData(event.target));
+  if (!data.serviceSecret) delete data.serviceSecret;
+  const registration = Object.fromEntries(['issuer', 'jwksUrl', 'authUrl'].map(key => [key, settingsConnection[key]]));
   try {
-    if (form.id === 'invitation-form') {
-      await api('/invitations/accept', 'POST', data);
-      toast('Приглашение подтверждено');
-      location.hash = '/courses';
-    } else {
-      if (!data.serviceSecret) delete data.serviceSecret;
-      await api(`/connections/${form.dataset.id}`, 'PUT', data);
-      toast('Настройки сохранены');
-      await render();
-    }
+    settingsConnection = await api(`/connections/${settingsConnection.id}`, 'PUT', { ...registration, ...data });
+    document.querySelector('#connection-status').textContent = 'Настройки сохранены.';
+    event.target.elements.serviceSecret.value = '';
   } catch (error) {
     showError(error);
   }
 });
-
-document.querySelector('#close-dialog').addEventListener('click', () => modal.close());
+document.querySelector('#demo-role').addEventListener('change', event => {
+  if (demo && event.target.value) location.assign(`/demo/moodle/start/${encodeURIComponent(event.target.value)}`);
+});
 window.addEventListener('hashchange', () => {
   if (modal.open) modal.close();
   void render();
@@ -488,6 +711,11 @@ try {
   demo = (await api('/ui-config')).demo;
   me = await api('/me');
 } catch (error) {
-  if (error.status !== 401) toast(message(error));
+  if (error.status !== 401) toast(error.message);
+}
+const pendingInvitation = sessionStorage.getItem('studytask-pending-invitation');
+if (me && invitationPattern.test(pendingInvitation) && !location.hash.startsWith('#/invite/')) {
+  sessionStorage.removeItem('studytask-pending-invitation');
+  history.replaceState(null, '', `#/invite/${pendingInvitation}`);
 }
 await render();

@@ -1,52 +1,49 @@
 @startuml
-title Обновление задания Moodle и сверка редакции
+title Обновление задания и сверка редакции
 skinparam shadowing false
-skinparam defaultFontName Arial
+hide footbox
 autonumber
-actor "Координатор" as Student
-boundary "Веб-интерфейс" as UI
-control "REST и AccessService" as API
-control "AssignmentService" as Service
+
+actor "Координатор" as Coordinator
+boundary "Интерфейс StudyTask" as UI
+control "StudyTask / API" as API
 participant "MoodleGateway" as Gateway
 participant "Moodle Web Services" as Moodle
-database "PostgreSQL" as DB
+database "База StudyTask" as DB
 
-Student -> UI: Обновляет задание
+Coordinator -> UI: «Обновить из Moodle»
 UI -> API: POST /assignments/{id}/sync
-API -> DB: Проверяет курс, команду и роль
-API -> Gateway: Читает задание и составы групп
-Gateway -> Moodle: Задание и разрешённые группы
+API -> DB: Проверяет курс, проект и роль
+API -> Gateway: Запрашивает задание
+Gateway -> Moodle: Читает задание по внешним ID
 alt Источник доступен
-    Moodle --> Gateway: Описание, сроки и состав групп
-    Gateway --> API: Снимок Moodle и членство
-    API -> Service: sync(задание, снимок, членство)
-    group Транзакция курса
-        Service -> DB: Обновляет копию, время и доступ групп
-        opt Изменились описание или сроки
-            Service -> DB: Увеличивает revision задания
-        end
+  Moodle --> Gateway: Актуальное задание
+  Gateway --> API: Сведения о задании
+  API -> DB: Сохраняет снимок, редакцию и время чтения
+  API --> UI: Снимок и признак изменения
+  opt Редакция проекта требует сверки
+    UI --> Coordinator: Показывает предупреждение
+    Coordinator -> UI: «Подтвердить сверку»
+    UI -> API: POST /projects/{id}/review
+    alt Редакция актуальна
+      API -> DB: Записывает сверенную редакцию
+      API --> UI: Сверка подтверждена
+    else Есть более новая редакция
+      API --> UI: 409 REVISION_CHANGED
     end
-    Service --> API: Новая версия копии
-    API --> UI: 200 · assignment и changed
-    opt Редакция ещё не сверена этой командой
-        UI --> Student: Показывает «Требуется сверка»
-        Student -> UI: Сверяет требования и подтверждает редакцию
-        UI -> API: POST /projects/{id}/review (revision)
-        API -> DB: Сравнивает revision с текущей редакцией
-        alt Редакция актуальна
-            API -> DB: Сохраняет reviewedRevision команды
-            API --> UI: 200 · Сверка подтверждена
-        else Moodle обновлён в другой сессии
-            API --> UI: 409 · REVISION_CHANGED
-        end
-    end
-else Moodle отказал или истёк бюджет запроса
-    Gateway --> API: Ошибка чтения Moodle
-    API --> UI: 503 · Время последней успешной синхронизации
-    UI --> Student: «Повторить» или «Продолжить работу»
-    Student -> UI: Продолжает работу с задачами
+  end
+else Ошибка чтения или истёк тайм-аут
+  Gateway --> API: Ошибка чтения
+  API --> UI: Ошибка и время последнего успешного обновления
+  UI --> Coordinator: Отдельный экран отказа
+  alt Координатор выбирает «Повторить»
+    Coordinator -> UI: «Повторить»
+    ref over UI, API, Gateway, Moodle : Повторяет операцию обновления задания
+  else Координатор выбирает «Продолжить работу»
+    Coordinator -> UI: «Продолжить работу»
     UI -> API: GET /projects/{id}/tasks
-    API -> DB: Читает сохранённые рабочие данные
-    API --> UI: 200 · Доска проекта
+    API -> DB: Читает сохранённые задачи проекта
+    API --> UI: Доска команды
+  end
 end
 @enduml

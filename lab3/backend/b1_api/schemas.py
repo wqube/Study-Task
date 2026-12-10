@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Body = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
@@ -16,7 +16,9 @@ class Input(BaseModel):
 
 
 class ProjectIn(Input):
-    moodleAssignmentId: int
+    moodleAssignmentId: Annotated[int, Field(gt=0)]
+    courseId: UUID | None = None
+    teamName: Title | None = None
     teamId: UUID | None = None
 
 
@@ -43,6 +45,7 @@ class TaskIn(Input):
 
 class TaskUpdate(Input):
     version: int
+    resultUrl: Url | None = None
     title: Title | None = None
     description: Description | None = None
     status: Literal["todo", "doing", "done"] | None = None

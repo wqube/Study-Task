@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm.exc import StaleDataError
 
 from studytask.errors import DomainError, forbidden, not_found, validation
-from studytask.models import Task, TaskResultLink, TeamMember, User
+from studytask.models import ProjectMember, Task, TaskResultLink
 
 
 class OpenTaskState:
@@ -62,13 +62,9 @@ class TaskService:
         if project.team.coordinator_id != actor.id:
             raise forbidden("Ответственного назначает координатор команды.")
         if assignee_id is not None:
-            candidate = self.db.get(User, assignee_id)
-            if (
-                candidate is None or candidate.connection_id != actor.connection_id
-                or candidate.moodle_user_id is None
-                or self.db.get(TeamMember, (project.team_id, candidate.moodle_user_id)) is None
-            ):
-                raise validation("Ответственный должен быть участником группы.")
+            membership = self.db.get(ProjectMember, (project.assignment_id, assignee_id))
+            if membership is None or membership.project_id != project.id:
+                raise validation("Ответственный должен быть участником команды.")
         task.assignee_id = assignee_id
 
     def create(self, project, actor, fields):
@@ -89,9 +85,11 @@ class TaskService:
         db.commit()
         return task
 
-    def update(self, project, actor, task, version, fields):
+    def update(self, project, actor, task, version, fields, *, result_url=None):
         if version != task.version:
             raise DomainError(409, "VERSION_CONFLICT", "Задача уже обновлена. Откройте её снова.")
+        if result_url is not None:
+            validate_url(result_url)
         data = dict(fields)
         if "assignee_id" in data:
             self.assign(project, actor, task, data.pop("assignee_id"))
@@ -99,6 +97,11 @@ class TaskService:
             task_state(task).leave(self.db, task, data["status"])
         for key, value in data.items():
             setattr(task, key, value)
+        if result_url is not None and not self.db.scalar(
+            select(TaskResultLink.id).where(TaskResultLink.task_id == task.id, TaskResultLink.url == result_url)
+        ):
+            self.db.add(TaskResultLink(task_id=task.id, author_id=actor.id, url=result_url,
+                                       created_at=datetime.now(timezone.utc)))
         try:
             self.db.commit()
         except StaleDataError as exc:

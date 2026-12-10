@@ -7,26 +7,36 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="shell">
-  <aside>
-    <a class="brand" href="#/courses"><span class="mark">S</span>StudyTask</a>
-    <div class="org">УЧЕБНЫЕ ПРОЕКТЫ<br><strong>Рабочее пространство</strong></div>
+<div class="screen" id="screen">
+  <aside class="side">
+    <strong>StudyTask</strong>
     <nav aria-label="Основная навигация">
-      <a href="#/courses">Курсы</a>
-      <a id="teams-nav" href="#/courses" hidden>Команды курса</a>
-      <a id="project-nav" href="#/courses" hidden>Проект команды</a>
-      <a href="#/settings" id="settings-nav" hidden>Настройки Moodle</a>
+      <ul>
+        <li id="courses-nav"><a href="#/courses">Курсы</a></li>
+        <li id="teams-nav"><a aria-disabled="true">Команды курса</a></li>
+        <li id="project-nav"><a aria-disabled="true">Проект команды</a></li>
+        <li id="settings-nav" hidden><a href="#/settings">Настройки Moodle</a></li>
+      </ul>
     </nav>
-    <div class="aside-bottom"><a href="/demo/moodle" data-demo hidden>Учебный Moodle ↗</a></div>
+    <div class="role" data-demo hidden>
+      <label for="demo-role">Демо-роль</label>
+      <select class="field-box" id="demo-role">
+        <option value="" hidden>Выбрать роль</option>
+        <option value="teacher">Преподаватель</option>
+        <option value="coordinator">Координатор</option>
+        <option value="student">Студент</option>
+        <option value="other-team">Студент · Анна</option>
+        <option value="admin">Администратор</option>
+      </select>
+    </div>
   </aside>
-  <main>
-    <header><div><span class="eyebrow">STUDYTASK / ВУЗ</span><div id="breadcrumb">Курсы</div></div>
-      <span id="profile" class="profile" hidden></span></header>
-    <div id="content"></div>
+  <main class="work-area">
+    <header class="bar"><span id="breadcrumb">Курсы</span><span id="profile" hidden></span></header>
+    <div class="screen-body" id="content"></div>
   </main>
 </div>
-<dialog id="dialog">
-  <div class="dialog-head"><span class="eyebrow">ПРОЕКТ КОМАНДЫ</span><button type="button" class="quiet" id="close-dialog" aria-label="Закрыть диалог">✕</button></div>
+<main class="state error-box outage" id="sync-screen" hidden></main>
+<dialog class="state" id="dialog" aria-labelledby="dialog-title">
   <div id="dialog-content"></div>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>

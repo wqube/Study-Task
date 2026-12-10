@@ -88,6 +88,34 @@ def test_signed_launch_creates_session_and_repeated_login_keeps_identity(demo_ap
             assert old_session.get("/identity").status_code == 401
 
 
+
+def test_assignment_launch_carries_signed_course_and_assignment(demo_app):
+    with TestClient(demo_app) as client:
+        for assignment, course in [(1011, 101), (2021, 202)]:
+            link = f"/demo/moodle/start/coordinator?assignmentId={assignment}"
+            form = LaunchFields(client.get(link).text).values
+            response = client.post("/lti/launch", data=form, follow_redirects=False)
+            assert response.status_code == 303
+            assert response.headers["location"].startswith("/#/course/")
+            assert response.headers["location"].endswith(f"/assignment/{assignment}")
+            assert client.get("/identity").json()["course"] == course
+        assert client.get("/demo/moodle/start/student?assignmentId=2021").status_code == 404
+
+
+def test_moodle_assignment_with_optional_intro_and_course_warning():
+    normal = dict(demo._assignments(101, False)[0])
+    hidden = dict(demo._assignments(101, False)[1])
+    del hidden["intro"]
+    payload = {"courses": [{"id": 101, "assignments": [hidden, normal]}], "warnings": []}
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
+    gateway = MoodleGateway("https://moodle.example.org", DEMO_TOKEN, transport=transport)
+    assignments = asyncio.run(gateway.list_assignments(101))
+    assert [(row.id, row.description is None) for row in assignments] == [(1012, True), (1011, False)]
+    payload.update(courses=[], warnings=[{"item": "course", "itemid": 101, "warningcode": "1"}])
+    with pytest.raises(MoodleAccessError):
+        asyncio.run(gateway.list_assignments(101))
+
+
 def test_launch_requires_initiating_browser_and_consumes_state(demo_app):
     with TestClient(demo_app) as client, TestClient(demo_app) as stranger:
         data = _launch_form(client)

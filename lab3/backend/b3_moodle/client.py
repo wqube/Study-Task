@@ -23,7 +23,7 @@ class MoodleAccessError(Exception):
 class MoodleAssignment:
     id: int
     name: str
-    description: str
+    description: str | None
     url: str
     due_date: datetime | None
     cutoff_date: datetime | None
@@ -131,11 +131,15 @@ class MoodleGateway:
     async def list_assignments(self, course_id: int) -> list[MoodleAssignment]:
         payload = await self._call("mod_assign_get_assignments", {"courseids[0]": course_id})
         try:
+            if any(warning.get("item") == "course" and int(warning.get("itemid", 0)) == course_id
+                   for warning in payload.get("warnings", [])):
+                raise MoodleAccessError
             return [
                 MoodleAssignment(
                     id=int(row["id"]),
                     name=row["name"],
-                    description=description_text(row["intro"], int(row.get("introformat", 1))),
+                    description=(description_text(row["intro"], int(row.get("introformat", 1)))
+                                 if row.get("intro") is not None else None),
                     url=f"{self.base_url}/mod/assign/view.php?{urlencode({'id': row['cmid']})}",
                     due_date=parse_date(int(row["duedate"])),
                     cutoff_date=parse_date(int(row["cutoffdate"])),

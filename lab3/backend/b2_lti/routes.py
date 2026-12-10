@@ -179,7 +179,10 @@ async def launch(request: Request, db: Session = Depends(get_db)):
     ))
     db.commit()
 
-    response = RedirectResponse("/#/courses", status_code=303, headers={"Cache-Control": "no-store"})
+    destination = "/#/courses"
+    if identity.role != "admin" and identity.moodle_assignment_id is not None:
+        destination = f"/#/course/{course.id}/assignment/{identity.moodle_assignment_id}"
+    response = RedirectResponse(destination, status_code=303, headers={"Cache-Control": "no-store"})
     response.delete_cookie(cookie_for_state(state), path="/lti/launch")
     response.set_cookie(
         SESSION_COOKIE, session, max_age=int(SESSION_TTL.total_seconds()),

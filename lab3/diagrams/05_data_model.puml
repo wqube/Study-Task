@@ -1,0 +1,66 @@
+@startuml
+!pragma layout smetana
+skinparam shadowing false
+skinparam linetype ortho
+skinparam classAttributeIconSize 0
+skinparam nodesep 22
+skinparam ranksep 24
+hide circle
+
+entity Course {
+  {field} id : UUID PK
+  {field} moodle_course_id : BIGINT
+  {field} lti_context_id : VARCHAR
+}
+entity Assignment {
+  {field} id : UUID PK
+  {field} course_id : UUID FK
+  {field} moodle_assignment_id : BIGINT
+  {field} revision : INT
+}
+entity Project {
+  {field} id : UUID PK
+  {field} assignment_id : UUID FK
+  {field} team_id : UUID FK
+  {field} reviewed_revision : INT
+}
+entity ProjectMember {
+  {field} assignment_id : UUID PK
+  {field} user_id : UUID PK, FK
+  {field} project_id : UUID
+}
+entity Requirement {
+  {field} id : UUID PK
+  {field} project_id : UUID FK
+  {field} code : VARCHAR
+}
+entity RequirementTask {
+  {field} requirement_id : UUID PK, FK
+  {field} task_id : UUID PK, FK
+}
+entity Task {
+  {field} id : UUID PK
+  {field} project_id : UUID FK
+  {field} status : VARCHAR
+}
+entity TaskResultLink {
+  {field} id : UUID PK
+  {field} task_id : UUID FK
+  {field} url : VARCHAR
+}
+
+Course ||--o{ Assignment
+Assignment ||--o{ Project
+Project ||--o{ ProjectMember : по заданию и проекту
+Project ||--o{ Requirement
+Project ||--o{ Task
+Requirement ||--o{ RequirementTask
+Task ||--o{ RequirementTask
+Task ||--o{ TaskResultLink
+
+note right of TaskResultLink
+  Ссылка на результат задачи
+  Например, URL ER-диаграммы.
+  У задачи может быть несколько ссылок.
+end note
+@enduml

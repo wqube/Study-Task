@@ -11,8 +11,9 @@ from fastapi.staticfiles import StaticFiles
 from b1_api.routes import router as api_router
 from b2_lti.routes import router as lti_router
 from b2_lti.session import demo_enabled
-from studytask.db import Base, default_db_url, session_factory
+from studytask.db import default_db_url, session_factory
 from studytask.errors import DomainError
+from studytask.sqlite_schema import prepare_sqlite
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -24,7 +25,7 @@ def create_app(database_url=None):
     @asynccontextmanager
     async def lifespan(app):
         if url.startswith("sqlite"):
-            Base.metadata.create_all(factory.kw["bind"])
+            prepare_sqlite(factory.kw["bind"])
         yield
         factory.kw["bind"].dispose()
 

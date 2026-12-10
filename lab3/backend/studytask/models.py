@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -93,23 +93,9 @@ class Team(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     course_id: Mapped[UUID] = mapped_column(ForeignKey("course.id"), index=True)
-    moodle_group_id: Mapped[int] = mapped_column(BigInteger)
+    moodle_group_id: Mapped[int | None] = mapped_column(BigInteger)
     name: Mapped[str] = mapped_column(String(255))
     coordinator_id: Mapped[UUID | None] = mapped_column(ForeignKey("app_user.id"))
-
-
-class AssignmentTeam(Base):
-    __tablename__ = "assignment_team"
-
-    assignment_id: Mapped[UUID] = mapped_column(ForeignKey("assignment.id"), primary_key=True)
-    team_id: Mapped[UUID] = mapped_column(ForeignKey("team.id"), primary_key=True)
-
-
-class TeamMember(Base):
-    __tablename__ = "team_member"
-
-    team_id: Mapped[UUID] = mapped_column(ForeignKey("team.id"), primary_key=True)
-    moodle_user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
 
 
 class Invitation(Base):
@@ -117,6 +103,7 @@ class Invitation(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     team_id: Mapped[UUID] = mapped_column(ForeignKey("team.id"))
+    project_id: Mapped[UUID | None] = mapped_column(ForeignKey("project.id"))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(utc_timestamp)
     used_by_id: Mapped[UUID | None] = mapped_column(ForeignKey("app_user.id"))
@@ -124,7 +111,11 @@ class Invitation(Base):
 
 class Project(Base):
     __tablename__ = "project"
-    __table_args__ = (UniqueConstraint("assignment_id", "team_id"), CheckConstraint("reviewed_revision >= 0"))
+    __table_args__ = (
+        UniqueConstraint("assignment_id", "team_id"),
+        UniqueConstraint("assignment_id", "id"),
+        CheckConstraint("reviewed_revision >= 0"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     assignment_id: Mapped[UUID] = mapped_column(ForeignKey("assignment.id"), index=True)
@@ -133,6 +124,17 @@ class Project(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     assignment: Mapped[Assignment] = relationship()
     team: Mapped[Team] = relationship()
+
+
+class ProjectMember(Base):
+    __tablename__ = "project_member"
+    __table_args__ = (ForeignKeyConstraint(
+        ["assignment_id", "project_id"], ["project.assignment_id", "project.id"], ondelete="CASCADE",
+    ),)
+
+    assignment_id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("app_user.id"), primary_key=True, index=True)
+    project_id: Mapped[UUID] = mapped_column(index=True)
 
 
 class Requirement(Base):
