@@ -1,11 +1,12 @@
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 
 from b1_api import routes
 from b2_lti.protocol import digest
-from b3_moodle.client import MoodleAssignment, MoodleGroupData, MoodleUnavailableError
+from b3_moodle.client import MoodleAssignment, MoodleUnavailableError
 from studytask.main import create_app
 from studytask.models import Connection, Course, CourseMember, LoginSession, User
 
@@ -14,7 +15,6 @@ class MoodleFixture:
     def __init__(self):
         self.down = False
         self.description = "Подготовьте дизайн и автоматические тесты."
-        self.members = {11: {1, 2, 6}, 12: {3, 6}}
         self.now = datetime(2026, 11, 20, 12, tzinfo=timezone.utc)
 
     async def list_assignments(self, course_id):
@@ -30,11 +30,6 @@ class MoodleFixture:
             self.now + timedelta(days=7) if assignment_id == 1011 else None,
             assignment_id == 1011, 901 if assignment_id == 1011 else None,
         )
-
-    async def eligible_memberships(self, course_id, grouping_id):
-        return [(MoodleGroupData(group_id, f"Группа {group_id}", course_id), members)
-                for group_id, members in self.members.items()]
-
 
 @pytest.fixture
 def system(tmp_path, monkeypatch):
@@ -69,8 +64,9 @@ def system(tmp_path, monkeypatch):
                     id=digest(f"mock-{uid}"), user_id=user.id, course_id=assigned_course.id,
                     csrf_token=f"token-{uid}", expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
                 ))
+            db.add(CourseMember(course_id=other.id, user_id=UUID(ids[1]), role="student"))
             db.commit()
-        yield client, moodle, str(course.id), ids
+        yield client, moodle, str(course.id), ids, str(other.id)
 
 
 def call(system, method, path, uid=1, **params):
@@ -83,8 +79,22 @@ def call(system, method, path, uid=1, **params):
     return client.request(method, "/api/v1" + path, headers=headers, **params)
 
 
-def import_project(system, uid=1, assignment=1011):
-    return call(system, "POST", "/projects", uid, json={"moodleAssignmentId": assignment})
+def import_project(system, uid=1, assignment=1011, **fields):
+    return call(system, "POST", "/projects", uid, json={
+        "moodleAssignmentId": assignment, "teamName": f"Команда {uid}", **fields,
+    })
+
+
+def make_invitation(system, project_id, uid=1):
+    response = call(system, "POST", f"/projects/{project_id}/invitations", uid, json={
+        "expiresAt": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+    })
+    assert response.status_code == 201
+    return response.json()["token"]
+
+
+def accept(system, token, uid=2):
+    return call(system, "POST", "/invitations/accept", uid, json={"token": token})
 
 
 def create_requirement(system, project):
@@ -95,23 +105,60 @@ def create_task(system, project, **fields):
     return call(system, "POST", f"/projects/{project}/tasks", json={"title": "Проверить API", **fields})
 
 
-def test_group_project_creation_and_group_errors(system):
+def test_project_creation_is_idempotent_and_assignment_can_be_individual(system):
     selections = call(system, "GET", f"/courses/{system[2]}/assignments").json()["items"]
     assert selections[0]["teamSubmission"]
     assert selections[0]["cutoffAt"] > selections[0]["dueAt"]
     assert not selections[1]["teamSubmission"] and selections[1]["dueAt"] is None
-    assert import_project(system, assignment=1012).json()["error"]["code"] == "NOT_TEAM_SUBMISSION"
-    assert import_project(system, uid=5).json()["error"]["code"] == "NO_GROUP"
-    assert import_project(system, uid=6).json()["error"]["code"] == "MULTIPLE_GROUPS"
+    individual = import_project(system, assignment=1012)
+    assert individual.status_code == 201 and individual.json()["canCoordinate"]
     first = import_project(system)
-    repeat = import_project(system, uid=2)
+    repeat = import_project(system)
     other = import_project(system, uid=3)
     assert (first.status_code, repeat.status_code, other.status_code) == (201, 200, 201)
     assert first.json()["id"] == repeat.json()["id"] != other.json()["id"]
+    assert first.json()["team"]["name"] == "Команда 1"
+    assert import_project(system, uid=4).status_code == 403
+
+
+def test_project_invitation_grants_access_to_student_of_course_only(system):
+    first = import_project(system).json()["id"]
+    second = import_project(system, uid=3).json()["id"]
+    first_token = make_invitation(system, first)
+    assert call(system, "GET", f"/projects/{first}", 2).status_code == 404
+    assert accept(system, first_token, 7).status_code == 404
+    assert accept(system, first_token, 4).status_code == 403
+    assert accept(system, "недействительный токен").status_code == 404
+    invited = accept(system, first_token)
+    assert invited.status_code == 200 and invited.json()["projectId"] == first
+    assert accept(system, first_token).json() == invited.json()
+    assert accept(system, first_token, 5).json()["error"]["code"] == "INVITATION_USED"
+    assert accept(system, make_invitation(system, second, uid=3)).json()["error"]["code"] == "TEAM_ALREADY_JOINED"
+    assert import_project(system, uid=2).json()["id"] == first
+    assert call(system, "GET", f"/projects/{first}", 2).status_code == 200
+
+
+def test_courses_only_list_student_projects_across_verified_courses(system):
+    first_course, second_course = system[2], system[4]
+
+    def courses():
+        return {row["id"] for row in call(system, "GET", "/courses").json()["items"]}
+
+    assert courses() == set()
+    assert call(system, "GET", f"/courses/{second_course}/assignments/2021").status_code == 200
+    assert courses() == set()
+    first = import_project(system, courseId=first_course).json()["id"]
+    assert courses() == {first_course}
+    second = import_project(system, assignment=2021, courseId=second_course).json()["id"]
+    assert courses() == {first_course, second_course}
+    assert call(system, "GET", f"/projects/{second}").status_code == 200
+    assert call(system, "GET", f"/projects/{second}", 2).status_code == 404
+    assert call(system, "GET", f"/projects/{first}", 7).status_code == 404
 
 
 def test_board_links_and_readiness_flow(system):
     project = import_project(system).json()["id"]
+    assert accept(system, make_invitation(system, project)).status_code == 200
     task = create_task(system, project, assigneeId=system[3][2]).json()
     req = create_requirement(system, project).json()
     task_path = f"/tasks/{task['id']}"
@@ -126,20 +173,34 @@ def test_board_links_and_readiness_flow(system):
     assert call(system, "PATCH", task_path, json={"version": task["version"], "status": "todo"}).status_code == 409
     assert call(system, "GET", readiness_path).json()["counts"]["missingResultLinks"] == 1
     assert call(system, "POST", task_path + "/result-links", json={"url": "file:///tmp/test"}).status_code == 422
-    link = call(system, "POST", task_path + "/result-links", json={"url": "https://example.org/commit"}).json()
+    saved = call(system, "PATCH", task_path, json={"version": edited.json()["version"], "resultUrl": "https://example.org/commit"})
+    assert saved.status_code == 200
+    link = saved.json()["resultLinks"][0]
     assert call(system, "GET", readiness_path).json()["counts"]["ready"] == 1
     assert "https://example.org/commit" in call(system, "GET", f"/projects/{project}/export.csv").text
+    other = create_task(system, project, title="Вторая задача").json()
+    task_list = f"/projects/{project}/tasks?limit=1"
+    first_page = call(system, "GET", task_list).json()
+    assert first_page == {"items": [saved.json()], "next_cursor": "1"}
+    assert call(system, "GET", task_list + "&cursor=1").json() == {"items": [other], "next_cursor": None}
+    assert call(system, "GET", task_list + "&cursor=9223372036854775808").json() == {
+        "items": [], "next_cursor": None,
+    }
+    assert call(system, "GET", f"/projects/{project}/requirements?limit=1").json()["items"][0]["taskIds"] == [
+        task["id"],
+    ]
     assert call(system, "DELETE", f"/result-links/{link['id']}").status_code == 204
     assert call(system, "DELETE", req_path).status_code == 204
     assert call(system, "GET", readiness_path).json()["counts"]["noTasks"] == 1
     assert call(system, "GET", task_path).status_code == 200
 
 
-def test_sync_membership_revocation_and_moodle_failure(system):
+def test_sync_preserves_membership_and_previous_snapshot_on_moodle_failure(system):
     project = import_project(system).json()
     pid = project["id"]
     path = f"/assignments/{project['assignmentId']}/sync"
     req = create_requirement(system, pid).json()
+    assert accept(system, make_invitation(system, pid)).status_code == 200
     task = create_task(system, pid, assigneeId=system[3][2]).json()
     assert call(system, "GET", f"/projects/{pid}", 2).status_code == 200
     system[1].down = True
@@ -148,14 +209,16 @@ def test_sync_membership_revocation_and_moodle_failure(system):
     assert call(system, "GET", f"/tasks/{task['id']}", 2).status_code == 200
     system[1].down = False
     system[1].description = "Новая редакция задания"
-    system[1].members[11] = {1}
     synced = call(system, "POST", path).json()
     assert synced["changed"] and synced["assignment"]["revision"] == 2
-    assert call(system, "GET", f"/projects/{pid}", 2).status_code == 404
+    assert call(system, "GET", f"/projects/{pid}", 2).status_code == 200
     assert call(system, "GET", f"/tasks/{task['id']}").json()["assigneeId"] == system[3][2]
     assert call(system, "GET", f"/projects/{pid}/requirements").json()["items"][0]["id"] == req["id"]
     assert call(system, "POST", f"/projects/{pid}/review", json={"revision": 1}).status_code == 409
     assert call(system, "POST", f"/projects/{pid}/review", json={"revision": 2}).json()["reviewedRevision"] == 2
+    system[1].description = None
+    last = call(system, "POST", path).json()
+    assert last["assignment"]["description"] == "Новая редакция задания" and not last["changed"]
 
 
 def test_teacher_reads_only_own_course(system):

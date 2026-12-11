@@ -1,7 +1,9 @@
+from collections import defaultdict
+
 from sqlalchemy import select
 
 from b4_projects.services import utc
-from studytask.models import RequirementTask, TaskResultLink, TeamMember, User
+from studytask.models import ProjectMember, RequirementTask, TaskResultLink, User
 
 
 def user_dto(user):
@@ -24,8 +26,8 @@ def team_dto(team):
 
 def project_dto(db, project, user):
     members = db.scalars(
-        select(User).join(TeamMember, User.moodle_user_id == TeamMember.moodle_user_id)
-        .where(TeamMember.team_id == project.team_id, User.connection_id == user.connection_id)
+        select(User).join(ProjectMember, User.id == ProjectMember.user_id)
+        .where(ProjectMember.project_id == project.id)
         .order_by(User.full_name),
     )
     return {
@@ -37,11 +39,23 @@ def project_dto(db, project, user):
 
 
 def requirement_dto(db, requirement):
-    task_ids = db.scalars(select(RequirementTask.task_id).where(RequirementTask.requirement_id == requirement.id))
-    return {
+    return requirement_dtos(db, [requirement])[0]
+
+
+def requirement_dtos(db, requirements):
+    if not requirements:
+        return []
+    task_ids = defaultdict(list)
+    ids = [row.id for row in requirements]
+    links = select(RequirementTask.requirement_id, RequirementTask.task_id).where(
+        RequirementTask.requirement_id.in_(ids)
+    )
+    for requirement_id, task_id in db.execute(links):
+        task_ids[requirement_id].append(task_id)
+    return [{
         "id": requirement.id, "projectId": requirement.project_id, "code": requirement.code,
-        "text": requirement.text, "taskIds": list(task_ids),
-    }
+        "text": requirement.text, "taskIds": task_ids[requirement.id],
+    } for requirement in requirements]
 
 
 def result_link_dto(link):
@@ -52,14 +66,29 @@ def result_link_dto(link):
 
 
 def task_dto(db, task):
-    requirement_ids = db.scalars(select(RequirementTask.requirement_id).where(RequirementTask.task_id == task.id))
-    links = db.scalars(select(TaskResultLink).where(TaskResultLink.task_id == task.id).order_by(TaskResultLink.created_at))
-    return {
+    return task_dtos(db, [task])[0]
+
+
+def task_dtos(db, tasks):
+    if not tasks:
+        return []
+    ids = [row.id for row in tasks]
+    requirement_ids = defaultdict(list)
+    requirement_links = select(RequirementTask.task_id, RequirementTask.requirement_id).where(
+        RequirementTask.task_id.in_(ids)
+    )
+    for task_id, requirement_id in db.execute(requirement_links):
+        requirement_ids[task_id].append(requirement_id)
+    result_links = defaultdict(list)
+    links = select(TaskResultLink).where(TaskResultLink.task_id.in_(ids)).order_by(TaskResultLink.created_at)
+    for link in db.scalars(links):
+        result_links[link.task_id].append(result_link_dto(link))
+    return [{
         "id": task.id, "projectId": task.project_id, "code": f"T-{task.number}", "title": task.title,
         "description": task.description, "assigneeId": task.assignee_id, "dueAt": utc(task.due_at),
         "parentId": task.parent_id, "status": task.status, "version": task.version,
-        "requirementIds": list(requirement_ids), "resultLinks": [result_link_dto(link) for link in links],
-    }
+        "requirementIds": requirement_ids[task.id], "resultLinks": result_links[task.id],
+    } for task in tasks]
 
 
 def comment_dto(comment):

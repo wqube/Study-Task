@@ -42,6 +42,7 @@ class LaunchIdentity:
     name: str
     email: str | None
     role: str
+    moodle_assignment_id: int | None = None
 
 
 def secret() -> str:
@@ -100,6 +101,9 @@ def _parse_identity(claims: dict) -> LaunchIdentity:
         role = "admin"
     else:
         raise InvalidLaunch
+    assignment_id = _moodle_id(custom.get("studytask_assignment_id"))
+    if "studytask_assignment_id" in custom and assignment_id is None:
+        raise InvalidLaunch
     name = claims.get("name")
     email = claims.get("email")
     return LaunchIdentity(
@@ -110,6 +114,7 @@ def _parse_identity(claims: dict) -> LaunchIdentity:
         name=name.strip()[:255] if isinstance(name, str) and name.strip() else f"Пользователь Moodle {subject}"[:255],
         email=email[:254] if isinstance(email, str) else None,
         role=role,
+        moodle_assignment_id=assignment_id,
     )
 
 
