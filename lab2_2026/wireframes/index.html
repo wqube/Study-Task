@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudyTask · Макеты экранов</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top" aria-label="Материалы лабораторной">
+  <a href="../index.html">Весь комплект</a>
+  <a href="../prototype/index.html">Открыть прототип</a>
+</nav>
+<main>
+<h1>Макеты экранов StudyTask</h1>
+<p class="intro">Мы уточнили расположение блоков и подписи кнопок по рабочим экранам прототипа.</p>
+<section class="mock-set" id="wf-01">
+  <header><h2>WF-01 · Курсы преподавателя</h2><p class="path"><a href="../prototype/index.html#courses">Открыть список курсов в прототипе</a></p></header>
+  <div class="plate">
+    <div class="screen">
+      <div class="side">
+        <strong>StudyTask</strong>
+        <ul aria-label="Основная навигация"><li aria-current="page">Курсы</li><li>Команды курса</li><li>Проект команды</li></ul>
+        <div class="role">Демо-роль<span class="field-box">Преподаватель ▾</span></div>
+      </div>
+      <div class="work-area">
+        <div class="bar"><span>Курсы</span><span>Преподаватель · Анна Смирнова</span></div>
+        <div class="screen-body">
+          <div class="row"><div><h3>Курсы и проекты</h3><p class="sub">Смотрите, как команды продвигаются от задания к результату.</p></div></div>
+          <div class="courses">
+            <div class="panel course-card">
+              <div class="cover-slot">ПО / 26</div>
+              <h4>Проектирование ПО</h4><p class="sub">Семестровый проект · 3 курс</p>
+              <div class="row"><span>2 команды</span><span class="button primary">Открыть курс →</span></div>
+            </div>
+            <div class="panel"><h4>Сначала требования</h4><p class="sub">Откройте команду, проверьте задачи и ссылки на результаты.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="mock-set" id="wf-02">
+  <header><h2>WF-02 · Команды курса</h2><p class="path"><a href="../prototype/index.html#teams">Открыть команды курса в прототипе</a></p></header>
+  <div class="plate">
+    <div class="screen">
+      <div class="side">
+        <strong>StudyTask</strong>
+        <ul aria-label="Основная навигация"><li>Курсы</li><li aria-current="page">Команды курса</li><li>Проект команды</li></ul>
+        <div class="role">Демо-роль<span class="field-box">Преподаватель ▾</span></div>
+      </div>
+      <div class="work-area">
+        <div class="bar"><span>Проектирование ПО / Команды</span><span>Преподаватель · Анна Смирнова</span></div>
+        <div class="screen-body">
+          <span class="back">← Курсы</span>
+          <div class="row"><div><h3>Проектирование ПО</h3><p class="sub">Задание: Семестровый проект · срок 30.10.2026</p></div></div>
+          <div class="panel scroll">
+            <table>
+              <thead><tr><th>Команда</th><th>Участников</th><th>Готово к проверке</th><th>Без задач</th><th aria-label="Действие"></th></tr></thead>
+              <tbody>
+                <tr><td>Альфа</td><td>4</td><td>1 из 4</td><td>1</td><td><span class="button primary">Открыть проект</span></td></tr>
+                <tr><td>Бета</td><td>5</td><td>0 из 3</td><td>2</td><td><span class="button">Посмотреть сводку</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="mock-set" id="wf-03">
+  <header><h2>WF-03 · Проект команды</h2><p class="path">В <a href="../prototype/index.html#project">прототипе</a> выберите роль «Координатор» и откройте проект на вкладке «Требования».</p></header>
+  <div class="plate">
+    <div class="screen">
+      <div class="side">
+        <strong>StudyTask</strong>
+        <ul aria-label="Основная навигация"><li>Курсы</li><li>Команды курса</li><li aria-current="page">Проект команды</li></ul>
+        <div class="role">Демо-роль<span class="field-box">Координатор ▾</span></div>
+      </div>
+      <div class="work-area">
+        <div class="bar"><span>Проектирование ПО / Альфа</span><span>Координатор · Михаил Баранов</span></div>
+        <div class="screen-body">
+          <span class="back">← Команды курса</span>
+          <div class="row"><div><h3>Семестровый проект</h3><p class="sub">Проектирование ПО · 4 участника</p></div><span class="status">Проект активен</span></div>
+          <div class="panel source row">
+            <div><h4>Исходное задание Moodle</h4><p class="sub">Спроектировать систему и подготовить интерактивный прототип.</p><p class="note">Срок Moodle: 30.10.2026 · Редакция 1</p></div>
+            <div class="actions source-actions"><span class="button">Обновить из Moodle</span><span class="button">Открыть в Moodle ↗</span></div>
+          </div>
+          <div class="tabs" aria-label="Раздел проекта"><span aria-current="page">Требования</span><span>Доска</span><span>Готовность</span></div>
+          <div class="row"><p class="note">4 требования · выделены из задания вручную</p><span class="button primary">Добавить требование</span></div>
+          <div class="panel requirement">
+            <div><span class="note">R-01</span><h4>Спроектировать модель данных</h4><p class="note">T-12 · ER-диаграмма</p></div>
+            <div><span class="status">Готово к проверке</span> <span class="button">Подробнее →</span></div>
+          </div>
+          <div class="actions"><span class="button">Показать отказ Moodle</span><span class="button">Пригласить участника</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="mock-set" id="wf-04">
+  <header><h2>WF-04 · Доска и карточка задачи</h2><p class="path">В <a href="../prototype/index.html#project">прототипе</a> выберите роль «Координатор», откройте вкладку «Доска» и задачу T-17.</p></header>
+  <div class="plate with-state">
+    <div class="screen">
+      <div class="side">
+        <strong>StudyTask</strong>
+        <ul aria-label="Основная навигация"><li>Курсы</li><li>Команды курса</li><li aria-current="page">Проект команды</li></ul>
+        <div class="role">Демо-роль<span class="field-box">Координатор ▾</span></div>
+      </div>
+      <div class="work-area">
+        <div class="bar"><span>Проектирование ПО / Альфа</span><span>Координатор · Михаил Баранов</span></div>
+        <div class="screen-body">
+          <span class="back">← Команды курса</span>
+          <div class="row"><div><h3>Семестровый проект</h3><p class="sub">Проектирование ПО · 4 участника</p></div><span class="status">Проект активен</span></div>
+          <div class="panel source row">
+            <div><h4>Исходное задание Moodle</h4><p class="note">Срок Moodle: 30.10.2026 · Редакция 1</p></div>
+            <div class="actions source-actions"><span class="button">Обновить из Moodle</span><span class="button">Открыть в Moodle ↗</span></div>
+          </div>
+          <div class="tabs" aria-label="Раздел проекта"><span>Требования</span><span aria-current="page">Доска</span><span>Готовность</span></div>
+          <div class="row"><span class="note">□ Только мои задачи (Михаил)</span><span class="button primary">Добавить задачу</span></div>
+          <div class="board">
+            <div class="panel column"><h4>К работе · 0</h4><p class="note">Задач нет</p></div>
+            <div class="panel column"><h4>В работе · 1</h4><div class="panel task"><small>T-17 · R-02</small><strong>Описать API</strong><small>Михаил · до 27.10</small></div></div>
+            <div class="panel column"><h4>Готово · 2</h4><div class="panel task"><small>T-12 · R-01</small><strong>ER-диаграмма</strong></div><div class="panel task"><small>T-21 · R-03</small><strong>Макеты экранов</strong></div></div>
+          </div>
+          <div class="actions"><span class="button">Показать отказ Moodle</span><span class="button">Пригласить участника</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="state ">
+      <p class="state-title">Диалог поверх доски</p>
+      <div><h3>T-17</h3><p class="note">Семестровый проект</p></div>
+      <div class="fields">
+        <div class="field"><strong>Название</strong><span class="field-box">Описать API</span></div>
+        <div class="field-row"><div class="field"><strong>Ответственный</strong><span class="field-box">Михаил ▾</span></div><div class="field"><strong>Статус</strong><span class="field-box">В работе ▾</span></div></div>
+        <div class="field"><strong>Срок задачи</strong><span class="field-box">27.10.2026</span></div>
+        <div class="field"><strong>Ссылка на результат</strong><span class="field-box">https://…</span></div>
+        <div class="panel field-group"><strong>Связанные требования</strong><span>□ R-01 · Спроектировать модель данных</span><span>☑ R-02 · Описать программные интерфейсы</span><span>□ R-03 · Нарисовать wireframe экранов</span><span>□ R-04 · Описать резервное копирование</span></div>
+      </div>
+      <div class="actions"><span class="button primary">Показать результат сохранения</span><span class="button">Закрыть</span></div>
+    </div>
+  </div>
+</section>
+<section class="mock-set" id="wf-05">
+  <header><h2>WF-05 · Готовность и отказ Moodle</h2><p class="path">В <a href="../prototype/index.html#project">прототипе</a> откройте вкладку «Готовность» и нажмите «Показать отказ Moodle».</p></header>
+  <div class="plate with-state">
+    <div class="screen">
+      <div class="side">
+        <strong>StudyTask</strong>
+        <ul aria-label="Основная навигация"><li>Курсы</li><li>Команды курса</li><li aria-current="page">Проект команды</li></ul>
+        <div class="role">Демо-роль<span class="field-box">Преподаватель ▾</span></div>
+      </div>
+      <div class="work-area">
+        <div class="bar"><span>Проектирование ПО / Альфа</span><span>Преподаватель · Анна Смирнова</span></div>
+        <div class="screen-body">
+          <span class="back">← Команды курса</span>
+          <div class="row"><div><h3>Семестровый проект</h3><p class="sub">Проектирование ПО · 4 участника</p></div><span class="status">Проект активен</span></div>
+          <div class="panel source row">
+            <div><h4>Исходное задание Moodle</h4><p class="note">Срок Moodle: 30.10.2026 · Редакция 1</p></div>
+            <div class="actions source-actions"><span class="button">Обновить из Moodle</span><span class="button">Открыть в Moodle ↗</span></div>
+          </div>
+          <div class="tabs" aria-label="Раздел проекта"><span>Требования</span><span>Доска</span><span aria-current="page">Готовность</span></div>
+          <div class="stats">
+            <div class="panel stat"><strong>1</strong>Без задач</div>
+            <div class="panel stat"><strong>1</strong>В работе</div>
+            <div class="panel stat"><strong>1</strong>Нет подтверждений</div>
+            <div class="panel stat"><strong>1</strong>Готово к проверке</div>
+          </div>
+          <div><h4>Покрытие требований</h4><div class="panel requirement">
+            <div><span class="note">R-01</span><h4>Спроектировать модель данных</h4><p class="note">T-12 · ER-диаграмма</p></div>
+            <div><span class="status">Готово к проверке</span> <span class="button">Подробнее →</span></div>
+          </div></div>
+          <div class="actions"><span class="button">Показать отказ Moodle</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="state error-box">
+      <p class="state-title">Отдельный экран отказа</p>
+      <span class="back">← Проект команды</span>
+      <h3>Moodle недоступен</h3>
+      <p class="sub">Не удалось обновить исходное задание.</p>
+      <div class="panel"><p>Последняя успешная синхронизация: 23.10.2026, 08:30</p></div>
+      <div class="actions"><span class="button primary">Повторить</span><span class="button">Продолжить работу</span></div>
+    </div>
+  </div>
+</section>
+<section class="mock-set" id="wf-06">
+  <header><h2>WF-06 · Настройки Moodle</h2><p class="path">В <a href="../prototype/index.html">прототипе</a> выберите роль «Администратор».</p></header>
+  <div class="plate">
+    <div class="screen">
+      <div class="side">
+        <strong>StudyTask</strong>
+        <ul aria-label="Основная навигация"><li>Курсы</li><li>Команды курса</li><li>Проект команды</li><li aria-current="page">Настройки Moodle</li></ul>
+        <div class="role">Демо-роль<span class="field-box">Администратор ▾</span></div>
+      </div>
+      <div class="work-area">
+        <div class="bar"><span>Настройки / Moodle</span><span>Администратор · Администратор вуза</span></div>
+        <div class="screen-body">
+          <div class="row"><div><h3>Подключение Moodle</h3><p class="sub">Параметры регистрации внешнего инструмента в учебной установке.</p></div></div>
+          <div class="settings panel">
+            <h4>Moodle университета</h4>
+            <div class="fields">
+              <div class="field"><strong>Адрес Moodle</strong><span class="field-box">https://moodle.example.edu</span></div>
+              <div class="field-row"><div class="field"><strong>Client ID</strong><span class="field-box">studytask-demo-client</span></div><div class="field"><strong>Deployment ID</strong><span class="field-box">university-demo-01</span></div></div>
+              <div class="field"><strong>Сервисный секрет · только заглушка</strong><span class="field-box">Не вводите настоящий токен</span></div>
+            </div>
+            <div class="actions"><span class="button">Проверить подключение</span><span class="button primary">Показать результат сохранения</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+</body>
+</html>

@@ -1,0 +1,30 @@
+@startuml
+!pragma layout smetana
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam BackgroundColor #FFFFFF
+skinparam ArrowColor #475569
+skinparam RoundCorner 8
+skinparam componentStyle uml2
+title Состав компонентов StudyTask
+rectangle "StudyTask" {
+  package "Веб-интерфейс" as ui {
+    component "Курсы и обзор\nпреподавателя" as u1
+    component "Требования, доска\nи результаты" as u2
+    component "Настройки\nадминистратора" as u3
+    u1 -[hidden]down- u2
+    u2 -[hidden]down- u3
+  }
+  package "Прикладной сервер" as api {
+    component "Доступ и роли" as a1
+    component "Проекты и задачи" as a2
+    component "Сводка готовности" as a3
+    component "Адаптер Moodle" as a4
+    a1 -[hidden]down- a2
+    a2 -[hidden]down- a3
+    a3 -[hidden]down- a4
+  }
+}
+api -[hidden]right- ui
+@enduml

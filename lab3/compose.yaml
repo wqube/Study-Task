@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: studytask
+      POSTGRES_USER: studytask
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U studytask -d studytask"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    command: ["python", "-m", "studytask.migrate"]
+    environment:
+      STUDYTASK_DATABASE_URL: postgresql+psycopg://studytask:${POSTGRES_PASSWORD}@postgres:5432/studytask
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    build: .
+    environment:
+      STUDYTASK_DATABASE_URL: postgresql+psycopg://studytask:${POSTGRES_PASSWORD}@postgres:5432/studytask
+      STUDYTASK_PUBLIC_URL: ${STUDYTASK_PUBLIC_URL:?set STUDYTASK_PUBLIC_URL}
+      STUDYTASK_MOODLE_TOKEN: ${STUDYTASK_MOODLE_TOKEN:-}
+      STUDYTASK_SECRET_DIR: /run/studytask-secrets
+    volumes:
+      - moodle-secrets:/run/studytask-secrets
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  nginx:
+    image: nginx:1.28-alpine
+    depends_on:
+      - app
+    ports:
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+
+volumes:
+  postgres-data:
+  moodle-secrets:

@@ -1,0 +1,79 @@
+@startuml
+!pragma layout smetana
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam BackgroundColor #FFFFFF
+skinparam ArrowColor #475569
+skinparam RoundCorner 8
+title Основные данные проекта StudyTask
+hide circle
+skinparam linetype ortho
+entity Course {
+ {field} id : uuid PK
+ {field} moodle_course_id : bigint
+ {field} title : varchar(200)
+}
+entity Assignment {
+ {field} id : uuid PK
+ {field} course_id : uuid FK
+ {field} moodle_assignment_id : bigint
+ {field} title : varchar(200)
+ {field} due_at : timestamptz NULL
+ {field} revision : integer
+}
+entity Team {
+ {field} id : uuid PK
+ {field} course_id : uuid FK
+ {field} name : varchar(100)
+}
+entity Project {
+ {field} id : uuid PK
+ {field} assignment_id : uuid FK
+ {field} team_id : uuid FK
+ {field} reviewed_revision : integer
+}
+entity Requirement {
+ {field} id : uuid PK
+ {field} project_id : uuid FK
+ {field} code : varchar(20)
+ {field} text : text
+}
+entity User {
+ {field} id : uuid PK
+ {field} display_name : varchar(200)
+}
+entity TaskStatus {
+ {field} code : varchar(16) PK
+ {field} label : varchar(50)
+ {field} sort_order : smallint UNIQUE
+}
+entity Task {
+ {field} id : uuid PK
+ {field} project_id : uuid FK
+ {field} assignee_id : uuid FK NULL
+ {field} title : varchar(200)
+ {field} status : varchar(16) FK
+ {field} due_at : timestamptz NULL
+}
+entity RequirementTask {
+ {field} requirement_id : uuid PK FK
+ {field} task_id : uuid PK FK
+}
+entity TaskResultLink {
+ {field} id : uuid PK
+ {field} task_id : uuid FK
+ {field} url : text
+}
+Course ||--o{ Assignment
+Course ||--o{ Team
+Assignment ||--o{ Project
+Team ||--o{ Project
+Project ||--o{ Requirement
+Project ||--o{ Task
+User |o--o{ Task : assignee
+TaskStatus ||--o{ Task
+Requirement ||--o{ RequirementTask
+Task ||--o{ RequirementTask
+Task ||--o{ TaskResultLink
+@enduml

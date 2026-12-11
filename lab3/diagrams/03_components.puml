@@ -1,0 +1,55 @@
+@startuml
+title Компоненты реализованного StudyTask
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam componentStyle uml2
+actor "Студент / преподаватель" as User
+actor "Администратор интеграции" as Admin
+cloud "Moodle" as Moodle {
+    [OIDC, LTI 1.3 и JWKS] as OIDC
+    [REST Web Services] as WS
+}
+
+rectangle "StudyTask" {
+    [HTML + CSS + JavaScript] as UI
+    [HTTPS reverse proxy] as HTTPS
+    package "Модульный монолит FastAPI" {
+        [REST API /api/v1] as API
+        [LTI и серверные сессии] as LTI
+        [AccessService] as Access
+        [AssignmentService] as Import
+        [Требования и связи] as Requirements
+        [TaskService] as Tasks
+        [ReadinessService] as Readiness
+        [Настройки подключения] as Settings
+        [MoodleGateway] as Gateway
+    }
+    database "PostgreSQL\nSQL-миграции" as DB
+    [Хранилище секретов] as Vault
+}
+User --> UI : браузер
+Admin --> UI : настройки
+UI --> HTTPS : HTTPS
+HTTPS --> API : JSON и CSRF
+HTTPS --> LTI : OIDC
+HTTPS --> Settings : JSON и CSRF
+OIDC --> HTTPS : запуск Moodle
+LTI --> OIDC : публичные ключи
+API --> Access
+API --> Import
+API --> Requirements
+API --> Tasks
+API --> Readiness
+Import --> Gateway
+Settings --> Gateway
+Gateway --> WS : HTTPS · только чтение
+Gateway --> Vault
+Settings --> Vault
+Access --> DB
+Import --> DB
+Requirements --> DB
+Tasks --> DB
+Readiness --> DB
+LTI --> DB
+Settings --> DB
+@enduml
