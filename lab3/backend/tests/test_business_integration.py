@@ -231,7 +231,29 @@ def test_teacher_reads_only_own_course(system):
 @pytest.mark.parametrize("uid", [None, 3, 7])
 @pytest.mark.parametrize("kind", ["project", "requirement", "task", "result"])
 def test_nfr_access_matrix(system, uid, kind):
-    pid = import_project(system).json()["id"]
+    first = import_project(system)
+    assert first.status_code == 201
+    project = first.json()
+    pid = project["id"]
+
+    if uid == 3:
+        # Проверяем участника другой команды, а не просто однокурсника.
+        other_coordinator = 5
+        second = import_project(system, uid=other_coordinator)
+        assert second.status_code == 201
+        other = second.json()
+        assert other["assignmentId"] == project["assignmentId"]
+        assert other["id"] != pid
+        assert other["teamId"] != project["teamId"]
+
+        token = make_invitation(system, other["id"], uid=other_coordinator)
+        joined = accept(system, token, uid=uid)
+        assert joined.status_code == 200
+        membership = joined.json()
+        assert membership["projectId"] == other["id"]
+        assert membership["userId"] == system[3][uid]
+        assert membership["role"] == "member"
+
     req = create_requirement(system, pid).json()["id"]
     tid = create_task(system, pid).json()["id"]
     result = call(system, "POST", f"/tasks/{tid}/result-links", json={"url": "https://example.org"}).json()["id"]
