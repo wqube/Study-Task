@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from b1_api import routes
 from b2_lti.protocol import digest
 from b3_moodle.client import MoodleAssignment, MoodleUnavailableError
+from b4_projects import facade
 from studytask.main import create_app
 from studytask.models import Connection, Course, CourseMember, LoginSession, User
 
@@ -37,6 +38,7 @@ def system(tmp_path, monkeypatch):
     app = create_app(f"sqlite:///{tmp_path / 'business.sqlite3'}")
     moodle = MoodleFixture()
     monkeypatch.setattr(routes, "gateway_for", lambda _: moodle)
+    monkeypatch.setattr(facade, "gateway_for", lambda _: moodle)
     with TestClient(app) as client:
         with app.state.db_factory() as db:
             connection = Connection(

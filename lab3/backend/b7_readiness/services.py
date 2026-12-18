@@ -1,61 +1,26 @@
 import csv
 import io
 from collections import Counter
-from dataclasses import dataclass
 
 from sqlalchemy import select
 
 from studytask.models import Requirement, RequirementTask, Task, TaskResultLink
 
 
-@dataclass(frozen=True)
-class Signals:
-    tasks: tuple
-
-
-class Rule:
-    def __init__(self, successor=None):
-        self.successor = successor
-
-    def classify(self, signals):
-        if self.matches(signals):
-            return self.state
-        return self.successor.classify(signals)
-
-
-class NoTasks(Rule):
-    state = "noTasks"
-
-    def matches(self, signals):
-        return not signals.tasks
-
-
-class InProgress(Rule):
-    state = "inProgress"
-
-    def matches(self, signals):
-        return any(task.status != "done" for task, _ in signals.tasks)
-
-
-class MissingResultLinks(Rule):
-    state = "missingResultLinks"
-
-    def matches(self, signals):
-        return any(not links for _, links in signals.tasks)
-
-
-class Ready(Rule):
-    state = "ready"
-
-    def matches(self, signals):
-        return True
-
-
-RULES = NoTasks(InProgress(MissingResultLinks(Ready())))
 LABELS = {
     "noTasks": "Без задач", "inProgress": "В работе",
     "missingResultLinks": "Нет подтверждений", "ready": "Готово к проверке",
 }
+
+
+def classify_readiness(tasks):
+    if not tasks:
+        return "noTasks"
+    if any(task.status != "done" for task, _ in tasks):
+        return "inProgress"
+    if any(not links for _, links in tasks):
+        return "missingResultLinks"
+    return "ready"
 
 
 class ReadinessService:
@@ -79,7 +44,7 @@ class ReadinessService:
                 if url is not None:
                     urls.append(url)
         return [
-            (requirement, RULES.classify(Signals(tuple(tasks.values()))), tasks)
+            (requirement, classify_readiness(tuple(tasks.values())), tasks)
             for requirement, tasks in rows.values()
         ]
 

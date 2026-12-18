@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from b2_lti.protocol import digest
 from b2_lti.session import demo_enabled, require_principal
 from b3_moodle.client import gateway_for
+from b4_projects.facade import ProjectFacade
 from b4_projects.services import (
     MOODLE_FAILURES, AccessService, AssignmentService, lock_course, moodle_error, utc,
 )
@@ -163,34 +164,11 @@ def course_projects(course_id: UUID, access: Access, limit: Limit = 50, cursor: 
 
 @router.post("/projects", status_code=201)
 async def create_project(body: s.ProjectIn, response: Response, access: Access):
-    principal = access.principal
-    course, role = access.course(body.courseId or principal.course.id)
-    if role != "student":
-        raise forbidden("Проект создаёт студент этого курса.")
-    service = AssignmentService(access.db)
-    saved = service.find(course.id, body.moodleAssignmentId)
-    if saved is not None:
-        membership = access.db.get(ProjectMember, (saved.id, principal.user.id))
-        if membership is not None:
-            project = access.require_project(membership.project_id)
-            if body.teamId is not None and body.teamId != project.team_id:
-                raise not_found()
-            response.status_code = 200
-            return dto.project_dto(access.db, project, principal.user)
-    if body.teamId is not None:
-        raise not_found()
-    try:
-        assignment = await gateway_for(course.connection).fetch_assignment(course.moodle_course_id, body.moodleAssignmentId)
-    except MOODLE_FAILURES as exc:
-        raise moodle_error(exc) from exc
-    lock_course(access.db, course.id)
-    if access.course(course.id).role != "student":
-        raise forbidden("Проект создаёт студент этого курса.")
-    team_name = body.teamName or f"Команда {principal.user.full_name}"[:200]
-    project, created = service.create_project(course, principal.user, assignment, team_name)
-    access.db.commit()
+    project, created = await ProjectFacade(access).create_project(
+        body.moodleAssignmentId, course_id=body.courseId, team_id=body.teamId, team_name=body.teamName,
+    )
     response.status_code = 201 if created else 200
-    return dto.project_dto(access.db, project, principal.user)
+    return dto.project_dto(access.db, project, access.principal.user)
 
 
 @router.get("/projects/{project_id}")
@@ -198,29 +176,9 @@ def get_project(project_id: UUID, access: Access):
     return dto.project_dto(access.db, access.require_project(project_id), access.principal.user)
 
 
-def require_sync_permission(access, assignment, role):
-    if role == "teacher":
-        return
-    membership = access.db.get(ProjectMember, (assignment.id, access.principal.user.id))
-    if membership is None:
-        raise not_found()
-    access.require_project(membership.project_id, "coordinate")
-
-
 @router.post("/assignments/{assignment_id}/sync")
 async def sync_assignment(assignment_id: UUID, access: Access):
-    assignment = access.db.get(Assignment, assignment_id)
-    if assignment is None:
-        raise not_found()
-    course, role = access.course(assignment.course_id)
-    require_sync_permission(access, assignment, role)
-    try:
-        source = await gateway_for(course.connection).fetch_assignment(course.moodle_course_id, assignment.moodle_assignment_id)
-    except MOODLE_FAILURES as exc:
-        raise moodle_error(exc, assignment.last_synced_at) from exc
-    lock_course(access.db, course.id)
-    require_sync_permission(access, assignment, access.course(course.id).role)
-    assignment, changed = AssignmentService(access.db).sync(assignment, source)
+    assignment, changed = await ProjectFacade(access).refresh_assignment(assignment_id)
     return {"assignment": dto.assignment_dto(assignment), "changed": changed}
 
 

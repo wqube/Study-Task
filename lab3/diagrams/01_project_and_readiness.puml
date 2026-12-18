@@ -1,57 +1,78 @@
 @startuml
 title Вход из задания, создание команды и приглашение
 skinparam shadowing false
+skinparam maxMessageSize 260
 hide footbox
 autonumber
 
 actor "Студент" as Student
 actor "Однокурсник" as Member
 boundary "Браузер" as Browser
-control "StudyTask / LTI" as LTI
-participant "Сервисы Moodle" as Moodle
-control "StudyTask / API" as API
+control "LTI" as LTI
+control "REST API" as API
+control "ProjectFacade" as Facade
+participant "MoodleGateway" as Gateway
+participant "Moodle" as Moodle
 database "База StudyTask" as DB
 
-Student -> Browser: «Открыть в StudyTask» в задании Moodle
+Student -> Browser: «Открыть в StudyTask»
 Browser -> LTI: /lti/login
-LTI -> DB: Сохраняет state и nonce
-LTI --> Browser: Переадресация на OIDC
-Browser -> Moodle: Запрос авторизации
-Moodle --> Browser: Форма с подписанным запуском
-Browser -> LTI: POST /lti/launch с ID задания
-LTI -> Moodle: Запрашивает ключи JWKS
-Moodle --> LTI: Ключи платформы
-LTI -> LTI: Проверяет подпись и nonce
-LTI -> DB: Сопоставляет курс и сохраняет сессию
-LTI --> Browser: Переход к заданию этого курса
+LTI -> DB: Сохраняет попытку входа
+LTI --> Browser: 303 на адрес входа Moodle
+Browser -> Moodle: Запрос подписанного запуска
+Moodle --> Browser: Форма с id_token и state
+Browser -> LTI: POST /lti/launch
+LTI -> Moodle: Запрашивает открытые ключи
+Moodle --> LTI: Ключи JWKS
+LTI -> DB: После проверки подписи сопоставляет\nпользователя и курс, сохраняет сессию
+LTI --> Browser: 303 на экран задания + cookie сессии
 
-Browser -> API: Запрашивает свои проекты по заданию
-API -> DB: Проверяет роль курса и членство
-alt Есть проект
-  API --> Browser: Открывает проект команды
-else Первый вход по заданию
-  Browser -> API: Запрашивает исходное задание
-  API -> Moodle: Читает через MoodleGateway
-  Moodle --> API: Название, описание, срок и ссылка
-  API --> Browser: Исходное задание
-  Student -> Browser: «Создать команду» и название
-  Browser -> API: POST /projects
-  API -> Moodle: Повторно читает задание через MoodleGateway
-  Moodle --> API: Актуальные сведения задания
-  API -> DB: Сохраняет задание, проект, команду и координатора
-  API --> Browser: Новый проект
+Browser -> API: GET /courses/{id}/projects\nс фильтром moodleAssignmentId
+API -> DB: Проверяет курс и ищет проекты студента
+API --> Browser: 200 · список items
+alt Уже есть свой проект
+  Browser -> Browser: Переходит к проекту по его ID
+else Своего проекта ещё нет
+  Browser -> API: GET /courses/{id}/assignments/{moodleId}
+  API -> DB: Ищет копию задания в этом курсе
+  opt Копии нет
+    ref over API, Gateway, Moodle : Читает исходное задание через MoodleGateway
+  end
+  API --> Browser: 200 · поля исходного задания
+  Browser --> Student: Показывает условие и «Создать команду»
+  Student -> Browser: Вводит название и создаёт команду
+  Browser -> API: POST /projects\nс courseId, moodleAssignmentId и teamName
+  API -> Facade: create_project(...)
+  Facade -> DB: Проверяет роль и существующий проект
+  opt У студента ещё нет проекта
+    Facade -> Gateway: Заново читает исходное задание
+    Gateway -> Moodle: Запрашивает задания курса
+    Moodle --> Gateway: Данные Moodle
+    Gateway --> Facade: Карточка MoodleAssignment
+    Facade -> DB: Проверяет право и сохраняет\nснимок, проект, команду и членство
+  end
+  Facade --> API: Проект и признак created
+  API --> Browser: 201 для нового или 200 для существующего\nJSON проекта с полем id
+  Browser -> Browser: Переходит к проекту по id
 end
+Browser -> API: GET /projects/{id} и данные вкладки
+API --> Browser: 200 · проект и данные для экрана
+Browser --> Student: Показывает вкладку «Требования»
 
-opt Студент-координатор приглашает участника
+opt Координатор приглашает однокурсника
   Student -> Browser: «Пригласить участника»
   Browser -> API: POST /projects/{id}/invitations
   API -> DB: Сохраняет приглашение к проекту
-  API --> Browser: Ссылка-приглашение
-  Member -> Browser: Открывает ссылку
-  ref over Browser, LTI, Moodle : Подписанный вход в подтверждённый курс
+  API --> Browser: 201 · id, token, expiresAt
+  Browser --> Student: Собирает и показывает ссылку
+  Member -> Browser: Открывает полученную ссылку
+  opt Однокурсник ещё не вошёл
+    ref over Browser, LTI, Moodle : Подписанный вход в подтверждённый курс
+  end
   Member -> Browser: «Принять приглашение»
-  Browser -> API: POST /invitations/accept
-  API -> DB: Проверяет доступ и сохраняет членство
-  API --> Browser: Проект команды
+  Browser -> API: POST /invitations/accept с token
+  API -> DB: Проверяет приглашение и курс,\nсохраняет членство
+  API --> Browser: 200 · teamId, projectId, userId, role
+  ref over Browser, API : Открывает тот же проект по projectId
 end
 @enduml
