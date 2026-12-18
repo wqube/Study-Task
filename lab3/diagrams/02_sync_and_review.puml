@@ -1,49 +1,63 @@
 @startuml
 title Обновление задания и сверка редакции
 skinparam shadowing false
+skinparam maxMessageSize 270
 hide footbox
 autonumber
 
 actor "Координатор" as Coordinator
-boundary "Интерфейс StudyTask" as UI
-control "StudyTask / API" as API
+boundary "Интерфейс\nStudyTask" as UI
+control "REST API" as API
+control "ProjectFacade" as Facade
 participant "MoodleGateway" as Gateway
-participant "Moodle Web Services" as Moodle
+participant "Moodle Web\nServices" as Moodle
 database "База StudyTask" as DB
 
 Coordinator -> UI: «Обновить из Moodle»
 UI -> API: POST /assignments/{id}/sync
-API -> DB: Проверяет курс, проект и роль
-API -> Gateway: Запрашивает задание
-Gateway -> Moodle: Читает задание по внешним ID
+API -> Facade: refresh_assignment(внутренний ID)
+Facade -> DB: Находит копию и проверяет права
+Facade -> Gateway: fetch_assignment(внешние ID)
+Gateway -> Moodle: Читает задания курса
 alt Источник доступен
-  Moodle --> Gateway: Актуальное задание
-  Gateway --> API: Сведения о задании
-  API -> DB: Сохраняет снимок, редакцию и время чтения
-  API --> UI: Снимок и признак изменения
-  opt Редакция проекта требует сверки
-    UI --> Coordinator: Показывает предупреждение
+  Moodle --> Gateway: Данные заданий Moodle
+  Gateway --> Facade: Карточка MoodleAssignment
+  Facade -> DB: Повторно проверяет права,\nсохраняет копию и время чтения
+  Facade --> API: Assignment и changed
+  API --> UI: 200 · {assignment, changed}
+  UI -> API: GET /projects/{id} и данные вкладки
+  API --> UI: 200 · проект с актуальным снимком
+  opt reviewedRevision отличается от assignment.revision
+    UI --> Coordinator: Показывает «Требуется сверка»
     Coordinator -> UI: «Подтвердить сверку»
-    UI -> API: POST /projects/{id}/review
+    UI -> API: POST /projects/{id}/review\nс номером revision
     alt Редакция актуальна
-      API -> DB: Записывает сверенную редакцию
-      API --> UI: Сверка подтверждена
+      API -> DB: Сохраняет сверенную редакцию
+      API --> UI: 200 · JSON проекта
+      UI -> API: GET /projects/{id} и данные вкладки
+      API --> UI: 200 · обновлённый проект
+      UI --> Coordinator: Показывает вкладку без предупреждения
     else Есть более новая редакция
-      API --> UI: 409 REVISION_CHANGED
+      API --> UI: 409 · error.code = REVISION_CHANGED
+      UI --> Coordinator: Показывает сообщение об ошибке
     end
   end
-else Ошибка чтения или истёк тайм-аут
-  Gateway --> API: Ошибка чтения
-  API --> UI: Ошибка и время последнего успешного обновления
-  UI --> Coordinator: Отдельный экран отказа
+else Ошибка чтения или тайм-аут
+  Gateway --> Facade: Ошибка чтения
+  Facade --> API: Ошибка с lastSyncedAt
+  API --> UI: 503 · error.details.lastSyncedAt
+  UI -> API: GET /projects/{id}
+  API --> UI: 200 · сохранённый проект
+  UI --> Coordinator: «Moodle недоступен» и время обновления
   alt Координатор выбирает «Повторить»
     Coordinator -> UI: «Повторить»
-    ref over UI, API, Gateway, Moodle : Повторяет операцию обновления задания
+    ref over UI, API, Facade, Gateway, Moodle : Повторяет операцию обновления задания
   else Координатор выбирает «Продолжить работу»
     Coordinator -> UI: «Продолжить работу»
-    UI -> API: GET /projects/{id}/tasks
-    API -> DB: Читает сохранённые задачи проекта
-    API --> UI: Доска команды
+    UI -> API: GET проекта, задач и требований
+    API -> DB: Читает сохранённые данные
+    API --> UI: 200 · JSON проекта и списки
+    UI --> Coordinator: Показывает сохранённую доску
   end
 end
 @enduml

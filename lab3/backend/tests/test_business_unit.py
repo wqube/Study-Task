@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from b1_api.schemas import RequirementIn, TaskIn, TaskUpdate
 from b6_tasks.services import COMPLETED_TASK, OPEN_TASK, task_state, validate_url
-from b7_readiness.services import RULES, Signals
+from b7_readiness.services import classify_readiness
 from studytask.errors import DomainError
 
 
@@ -22,7 +22,7 @@ from studytask.errors import DomainError
 )
 def test_readiness_priority(statuses, links, expected):
     tasks = tuple((SimpleNamespace(status=status), ["link"] if linked else []) for status, linked in zip(statuses, links))
-    assert RULES.classify(Signals(tasks)) == expected
+    assert classify_readiness(tasks) == expected
 
 
 @pytest.mark.parametrize("invalid", ["javascript:alert(1)", "ftp://example.org/a", "https://", "https://exa mple.org", "https://user:pwd@example.org"])
